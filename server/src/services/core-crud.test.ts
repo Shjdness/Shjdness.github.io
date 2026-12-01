@@ -24,9 +24,10 @@ it('keeps actual SQLite CRUD, scoped tags, public visibility, upload and backup 
   }
   sqlite.exec("INSERT INTO users(id,username,openid,permission) VALUES(1,'test-owner','test-owner',1)");
   let staleReceiptRead=false;
+  const reads:Array<{sql:string;values:unknown[]}>=[];
   const prepare=(sql:string)=>{
     let values:unknown[]=[];
-    const execute=()=>sqlite.prepare(sql).all(...values);
+    const execute=()=>{reads.push({sql,values:[...values]});return sqlite.prepare(sql).all(...values);};
     return {bind(...args:unknown[]){values=args;return this;},async all(){return {success:true,results:execute(),meta:{}};},async raw(){return execute().map((row:Record<string,unknown>)=>Object.values(row));},async first(){if(staleReceiptRead && sql==='SELECT value FROM info WHERE key=?'){staleReceiptRead=false;return null;}return sqlite.prepare(sql).get(...values)||null;},async run(){const result=sqlite.prepare(sql).run(...values);return {success:true,results:[],meta:{changes:Number(result.changes),last_row_id:Number(result.lastInsertRowid)}};}};
   };
   let afterBatch: (()=>void)|undefined;
@@ -80,6 +81,42 @@ it('keeps actual SQLite CRUD, scoped tags, public visibility, upload and backup 
   expect((await archive('page?before=abc')).status).toBe(422);
   expect((await archive('page?limit=51')).status).toBe(422);
   expect((await archive('page?tags='+encodeURIComponent('{"x":"y"}'))).status).toBe(422);
+  // Change visibility through the shared database without this isolate's cache
+  // invalidation, as another Worker instance would do.
+  const currentList=async(query='?page=1&limit=10&type=normal',init?:RequestInit)=>{
+    const beforeReads=reads.length;
+    const response=await fetcher('http://localhost/feed'+query,init);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    if(!init) {
+      const listReads=reads.slice(beforeReads);
+      expect(listReads).toHaveLength(2);
+      for(const read of listReads) {
+        const plan=sqlite.prepare('EXPLAIN QUERY PLAN '+read.sql).all(...read.values);
+        expect(plan.some((row:{detail:string})=>row.detail.includes('feeds_public_timeline'))).toBe(true);
+      }
+    }
+    return await response.json() as {size:number;data:Array<{id:number;draft?:number}>};
+  };
+  const ownerList=await currentList(undefined,{headers});
+  expect(ownerList.size).toBe(3);
+  expect(ownerList.data.every(row=>Object.hasOwn(row,'draft'))).toBe(true);
+  const anonymousList=await currentList();
+  expect(anonymousList.size).toBe(3);
+  expect(anonymousList.data.every(row=>!Object.hasOwn(row,'draft'))).toBe(true);
+  expect((await currentList('?page=1&limit=10')).data.map(row=>row.id)).not.toContain(103);
+  for(const mutation of [
+    'UPDATE feeds SET listed=0 WHERE id=102',
+    'UPDATE feeds SET listed=1,draft=1 WHERE id=102',
+    "UPDATE feeds SET draft=0,kind='diary' WHERE id=102",
+    "UPDATE feeds SET kind='memo' WHERE id=102",
+    'DELETE FROM feeds WHERE id=102',
+  ]) {
+    sqlite.exec(mutation);
+    const page=await currentList();
+    expect(page.size).toBe(2);
+    expect(page.data.map(row=>row.id)).not.toContain(102);
+  }
   sqlite.exec('DELETE FROM feeds WHERE id BETWEEN 101 AND 105');
   const todo=await api.life.todos.post({content:'fixture task',type:'task',clientKey:'fixture-task-1'},{headers});
   expect(todo.status,JSON.stringify(todo.error)).toBe(200);

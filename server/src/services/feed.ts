@@ -43,15 +43,14 @@ export function FeedService() {
               set.status = 403;
               return "Permission denied";
             }
-            const cache = PublicCache();
+            set.headers['Cache-Control'] = 'no-store';
             const page_num = (page ? (page > 0 ? page : 1) : 1) - 1;
             const limit_num = limit ? (+limit > 50 ? 50 : +limit) : 20;
-            const cacheKey = `feeds_${type}_${contentType || "all"}_${page_num}_${limit_num}`;
             const loadPage=async()=>{
             const visibility =
               type === "draft"
                 ? eq(feeds.draft, 1)
-                : and(eq(feeds.draft, 0), eq(feeds.listed, 1));
+                : timelineVisibility;
             const contentFilter =
               contentType === "normal" ? or(eq(feeds.kind, "article"), eq(feeds.kind, "essay")) : undefined;
             const ownerFilter =
@@ -126,7 +125,7 @@ export function FeedService() {
             };
             return data;
             };
-            return privateList ? loadPage() : cache.getOrSet(cacheKey,loadPage);
+            return loadPage();
           },
           {
             query: t.Object({
