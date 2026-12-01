@@ -402,27 +402,25 @@ export function FeedService() {
           const { hashtags, ...other } = feed;
           const hashtags_flatten = hashtags.map((f) => f.hashtag);
 
-          // update visits
-          const config = ClientConfig();
-          const enableVisit = await config.getOrDefault(
-            "counter.enabled",
-            true,
-          );
           let pv = 0;
           let uv = 0;
-          if (enableVisit) {
-            const ip =
-              headers["cf-connecting-ip"] || headers["x-real-ip"] || "UNK";
-            if(allowBurst(`visit:${feed.id}:${ip}`,1)) {
-              try {
-                await reserveBackgroundWrites(getEnv().DB,'visits',8,8000);
-                await db.insert(visits).values({feedId:feed.id,ip});
-              } catch { /* Optional statistics must never block article reading. */ }
+          try {
+            const configured = await ClientConfig().get("counter.enabled");
+            const enableVisit = configured === undefined ? true : configured;
+            if (enableVisit) {
+              const ip =
+                headers["cf-connecting-ip"] || headers["x-real-ip"] || "UNK";
+              if(allowBurst(`visit:${feed.id}:${ip}`,1)) {
+                try {
+                  await reserveBackgroundWrites(getEnv().DB,'visits',8,8000);
+                  await db.insert(visits).values({feedId:feed.id,ip});
+                } catch { /* Existing counts remain readable if recording fails. */ }
+              }
+              const [visit] = await db.select({pv:sql<number>`count(*)`,uv:sql<number>`count(distinct ${visits.ip})`}).from(visits).where(eq(visits.feedId,feed.id));
+              pv = visit?.pv || 0;
+              uv = visit?.uv || 0;
             }
-            const [visit] = await db.select({pv:sql<number>`count(*)`,uv:sql<number>`count(distinct ${visits.ip})`}).from(visits).where(eq(visits.feedId,feed.id));
-            pv = visit?.pv || 0;
-            uv = visit?.uv || 0;
-          }
+          } catch { /* Optional statistics must never block authorized content. */ }
           const data = {
             ...other,
             hashtags: hashtags_flatten,
