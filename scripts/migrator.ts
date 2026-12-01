@@ -45,6 +45,7 @@ name = "${WORKER_NAME}"
 main = "server/src/_worker.ts"
 compatibility_date = "2024-09-23"
 compatibility_flags = ["nodejs_compat"]
+keep_vars = true
 
 [vars]
 FRONTEND_URL = "${FRONTEND_URL}"

@@ -3,6 +3,7 @@ name = "shjdshy-server"
 main = "server/src/_worker.ts"
 compatibility_date = "2024-09-23"
 compatibility_flags = ["nodejs_compat"]
+keep_vars = true
 
 [vars]
 FRONTEND_URL = "http://localhost:5173"

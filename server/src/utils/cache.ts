@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { eq } from 'drizzle-orm';
 import { info } from '../db/schema';
 import path from "node:path";
@@ -44,11 +44,9 @@ export class CacheImpl {
         let data: Record<string, unknown>;
         if (this.type === 'server.config') {
             const key = 'private:server.config:v1';
-            let imported=false;
             let record = await this.db.query.info.findFirst({ where: eq(info.key, key) });
             const objectKey = path.posix.join(this.env.S3_CACHE_FOLDER || 'cache', 'server.config.json');
             if (!record) {
-                imported=true;
                 try {
                     const legacy = await this.s3.send(new GetObjectCommand({ Bucket:this.env.S3_BUCKET, Key:objectKey }));
                     data = JSON.parse(await legacy.Body!.transformToString());
@@ -62,8 +60,7 @@ export class CacheImpl {
                 if (!record) throw Error('Private configuration was not durably saved');
             }
             data = JSON.parse(record.value);
-            // Remove only after a durable private copy exists; never log values.
-            if(imported)await this.s3.send(new DeleteObjectCommand({ Bucket:this.env.S3_BUCKET, Key:objectKey }));
+            // Legacy object cleanup is a separate owner-controlled operation.
         } else {
             const response = await fetch(this.cacheUrl, {signal:AbortSignal.timeout(10000)});
             if (!response.ok && response.status !== 404) throw Error('Configuration is unavailable');

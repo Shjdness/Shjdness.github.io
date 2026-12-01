@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     steps:
@@ -35,6 +36,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: site
+          persist-credentials: false
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2

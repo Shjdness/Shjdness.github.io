@@ -1,3 +1,12 @@
+import { beforeEach, afterEach, vi as clock } from 'vitest';
+
+// Successful mock calls use a reviewed price window independently of wall time.
+beforeEach(() => {
+  clock.useFakeTimers({ toFake: ['Date'] });
+  clock.setSystemTime(new Date('2026-11-03T02:00:00Z'));
+});
+afterEach(() => clock.useRealTimers());
+
 import 'reflect-metadata';
 import {expect,it} from 'vitest';
 import {drizzle} from 'drizzle-orm/d1';

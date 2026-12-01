@@ -36,11 +36,5 @@ export async function migratePrivateConfig(database:string) {
     finally {await unlink(file).catch(()=>{});}
     if(!await check())throw Error('Private configuration verification failed');
   }
-  const removed=await objectRequest('DELETE');
-  if(removed.status===403) {
-    console.warn('Private configuration is preserved in D1. Legacy public object cleanup requires owner R2 access; it is NOT confirmed removed.');
-    return;
-  }
-  if(!removed.ok&&removed.status!==404)throw Error(`Legacy configuration cleanup failed (HTTP ${removed.status})`);
-  console.log('Private configuration durably stored; public legacy object removed.');
+  console.log('Private configuration durably stored. Legacy object cleanup remains an owner-controlled operation.');
 }

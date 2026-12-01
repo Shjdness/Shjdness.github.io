@@ -16,7 +16,7 @@
     "@elysiajs/eden": "1.4.9",
     "@monaco-editor/react": "^4.6.0",
     "@tailwindcss/typography": "^0.5.13",
-    "i18next": "^23.11.5",
+    "i18next": "26.3.4",
     "i18next-http-backend": "^4.0.2",
     "lodash": "^4.17.21",
     "mermaid": "^10.9.8",

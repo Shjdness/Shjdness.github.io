@@ -8,7 +8,12 @@ permissions:
   
 
 jobs:
+  paused:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Public HTML snapshot generation is paused pending revocable private storage.'
   build:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     defaults:
       run:
