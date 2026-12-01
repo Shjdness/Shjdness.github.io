@@ -52,9 +52,10 @@ export function LifeService() {
                         limit: 50,
                     }),
                     db.query.rssItems.findMany({
+                        columns: { id: true, title: true, url: true, publishedAt: true, read: true },
                         where: eq(rssItems.ownerId, uid!),
                         orderBy: [desc(rssItems.publishedAt)],
-                        limit: 120,
+                        limit: 4,
                     }),
                     db.query.dailyBasics.findMany({ where: and(eq(dailyBasics.ownerId, uid!), eq(dailyBasics.date, query.day)), orderBy: [dailyBasics.sortOrder] }),
                     db.query.lifeTodos.findMany({ where: eq(lifeTodos.ownerId, uid!), orderBy: [lifeTodos.completed, desc(lifeTodos.updatedAt)], limit: 8 }),
@@ -76,7 +77,7 @@ export function LifeService() {
                         name: habit.name,
                         days: logs.filter(log => log.habitId === habit.id && log.completed).map(log => log.date),
                     })),
-                    recentRss: items.slice(0, 4).map(item => ({ id: item.id, title: item.title, url: item.url, publishedAt: item.publishedAt, read: item.read })),
+                    recentRss: items.map(item => ({ id: item.id, title: item.title, url: item.url, publishedAt: item.publishedAt, read: item.read })),
                     basics,
                     todos,
                 };
