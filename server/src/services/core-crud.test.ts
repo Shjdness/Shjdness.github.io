@@ -218,6 +218,7 @@ it('keeps actual SQLite CRUD, scoped tags, public visibility, upload and backup 
   expect(guests.map(response=>response.status)).toEqual([200,200]);
   const guestTokens=await Promise.all(guests.map(async response=>(await response.json() as {token:string}).token));
   expect(decodeJwt(guestTokens[0]).id).toBe(decodeJwt(guestTokens[1]).id);
+  expect(guestTokens.map(value=>decodeJwt(value).sub)).toEqual([undefined,undefined]);
   expect(sqlite.prepare("SELECT COUNT(*) AS n FROM users WHERE openid='guest:beiruoxi'").get()).toMatchObject({n:1});
   const guestHeaders={authorization:'Bearer '+guestTokens[0]};
   expect((await fetcher('http://localhost/config/server',{headers:guestHeaders})).status).toBe(401);
