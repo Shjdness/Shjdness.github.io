@@ -116,7 +116,7 @@ jobs:
       - name: Add single-page-app fallback
         run: |
           cp client/dist/index.html client/dist/404.html
-          for route in notes notes/diary notes/memo notes/draft notes/article-drafts notes/published writing drafts; do
+          for route in articles notes notes/diary notes/memo notes/draft notes/article-drafts notes/published writing drafts; do
             mkdir -p "client/dist/blog/$route"
             cp client/dist/index.html "client/dist/blog/$route/index.html"
           done
