@@ -16,6 +16,8 @@ import { LifeBackupService } from './services/life-backup';
 import { LifeReportsService } from './services/life-reports';
 import { ReportMailService } from './services/report-mail';
 import { LifeCheckinsService } from './services/life-checkins';
+import { NotesService } from './services/notes';
+import { NotesBackupService } from './services/notes-backup';
 import { getEnv } from './utils/di';
 import { frontendOrigin } from './utils/frontend-origin';
 import { quotaResponse } from './utils/write-budget';
@@ -66,6 +68,9 @@ export const app = () => new Elysia({ aot: false })
     .use(LifeReportsService())
     .use(ReportMailService())
     .use(LifeCheckinsService())
+    .use(NotesService())
+    .use(NotesBackupService())
+    .get('/notes-capabilities',()=>({workspace:1,backup:1}))
     .get('/reliability/capabilities',()=>({version:2,backgroundBudget:true,conflictAcknowledgement:true,privateServerConfig:true,signedWebsub:true,requestIsolation:true,streamingBodyLimit:true,transactionalBackup:true,idempotentLifeCreates:true,wrappedQuotaErrors:true,guardedSeoSnapshots:true,durableGuestGuard:true,isolatedNotifications:true,atomicPostUpdates:true,atomicPostCreates:true,idempotentPostCreates:true,atomicTagCreation:true,conditionalDraftDelete:true,lifeReportsPreview:true,lifeReportsHistory:true,reportBackupV3:true,reportAIResults:true,reportBackupV4:true,reportSchedule:true,reportOutboundV1:true,reportBrevoV1:true,reportQQSMTPV1:true,lifeCheckinsV1:true,reportBackupV5:true,reportCheckinSnapshotsV1:true,reportSelectedAIV2:true,reportRssCaptureV1:true,dailyPlansV1:true,reportPrivateMailV1:true,reportSelectedAutomationV1:true,reportFixedCaptureV1:true,reportCaptureTime:"05:00"}))
     .get('/', () => `Hi`)
     .onError(({ path, params, code, error, set }) => {

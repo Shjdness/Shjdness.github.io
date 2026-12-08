@@ -65,7 +65,7 @@ export function FeedsPage({ fixedType }: { fixedType?: FeedType } = {}) {
     function fetchFeeds(type: FeedType) {
         if (type === 'draft') {
             client.feed.drafts.get({ headers: headersWithAuth() }).then(({ data }) => {
-                const drafts = data && typeof data !== 'string' ? data : []
+                const drafts = Array.isArray(data) ? data.filter(item=>item.kind!=='diary'&&item.kind!=='memo') : []
                 setFeeds(current => ({ ...current, draft: { size: drafts.length, data: drafts, hasNext: false } }))
                 setStatus('idle')
             }).catch(() => setStatus('idle'))

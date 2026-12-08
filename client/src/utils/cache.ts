@@ -25,11 +25,11 @@ export class Cache {
     static with(id?: number) {
         return new Cache(id);
     }
-    static forAccount(ownerId: number, id?: number) {
+    static forAccount(ownerId: number, id?: number | 'new-public') {
         return new Cache(id, ownerId);
     }
     private id: string;
-    constructor(id?: number, ownerId?: number) {
+    constructor(id?: number | 'new-public', ownerId?: number) {
         this.id = ownerId === undefined ? `${id ?? "new"}` : `writing:${ownerId}:${id ?? "new"}`;
     }
     public get(key: Keys) {

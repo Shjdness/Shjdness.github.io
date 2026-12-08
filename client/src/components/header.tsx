@@ -52,7 +52,7 @@ function NavBar() {
     const mobile=useMobileViewport();
     const isBlog = location.startsWith('/blog');
     const isLife = location.startsWith('/life');
-    const knownBlogSections = ['/blog/articles', '/blog/timeline', '/blog/diary', '/blog/memos', '/blog/drafts', '/blog/gallery', '/blog/writing'];
+    const knownBlogSections = ['/blog/articles', '/blog/timeline', '/blog/notes', '/blog/drafts', '/blog/gallery', '/blog/writing'];
     const isArticle = location === '/blog/articles' || location.startsWith('/blog/feed/') || (
         location.startsWith('/blog/') && !knownBlogSections.some(path => location === path || location.startsWith(`${path}/`)) && !location.startsWith('/blog/tag/')
     );
@@ -62,8 +62,7 @@ function NavBar() {
             {isBlog && <>
                 <NavItem mobile={false} title="Blog 首页" selected={location === '/blog'} href="/blog" />
                 <NavItem title="文章" selected={isArticle||(mobile&&location==='/blog')} href="/blog/articles" />
-                <NavItem title="日记" selected={location === '/blog/diary'} href="/blog/diary" />
-                <NavItem when={profile?.canWrite === true} title="备忘录" selected={location === '/blog/memos'} href="/blog/memos" />
+                <NavItem when={profile?.canWrite === true} title="笔记" selected={location.startsWith('/blog/notes')} href="/blog/notes" />
                 <NavItem when={profile?.canWrite === true} title="写作" selected={location.startsWith('/blog/writing') || location === '/blog/drafts'} href="/blog/writing" />
             </>}
             {isLife && <>

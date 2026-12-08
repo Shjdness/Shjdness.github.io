@@ -1,5 +1,5 @@
 import { drizzle } from 'drizzle-orm/d1';
-import type { D1Database } from '@cloudflare/workers-types';
+import type { D1Database, R2Bucket } from '@cloudflare/workers-types';
 
 export interface Env {
     DB: D1Database;
@@ -42,6 +42,9 @@ export interface Env {
     REPORT_QQ_SMTP_AUTH_CODE?: string,
     /** Private fixed recipient allowlist for QQ SMTP (one address only). */
     REPORT_MAIL_TO?: string,
+    NOTES_BACKUPS?: R2Bucket;
+    NOTES_BACKUP_KEY?: string;
+    NOTES_BACKUPS_PAUSED?: string;
 }
 
 export function db(env: Env) {

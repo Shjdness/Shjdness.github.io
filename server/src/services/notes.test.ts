@@ -1,0 +1,130 @@
+import 'reflect-metadata';
+import { drizzle } from 'drizzle-orm/d1';
+import { unzipSync, strFromU8 } from 'fflate';
+import { SignJWT } from 'jose';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { expect, it } from 'vitest';
+import * as schema from '../db/schema';
+import type { Env } from '../db/db';
+import { runRequestContext } from '../utils/di';
+import { noteBodySegments } from '../utils/notes-workbook';
+import { NotesService } from './notes';
+import { NotesBackupService, runScheduledNoteBackup } from './notes-backup';
+
+const longBody = '🙂 & <tag>\r\n'.repeat(1500);
+it('preserves long Markdown segments within Excel cell limits', () => {
+    const parts=noteBodySegments(longBody);
+    expect(parts.join('')).toBe(longBody);
+    expect(parts.length).toBeGreaterThan(1);
+    for(const part of parts) {
+        expect(part.length).toBeLessThanOrEqual(12000);
+        expect(part.split('\n').length).toBeLessThanOrEqual(201);
+    }
+});
+
+it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without overwriting records', async () => {
+    const mf = new Miniflare(convertV4MiniflareOptions({
+        modules:true, script:'export default {fetch(){return new Response(null,{status:404})}}',
+        compatibilityDate:'2024-09-23', d1Databases:{ DB:'notes-db' }, r2Buckets:{NOTES_BACKUPS:'notes-bucket'},
+        outboundService:async()=>{throw new Error('External requests disabled');},telemetry:{enabled:false},
+    }));
+    try {
+        const raw=await mf.getD1Database('DB');
+        const bucket=await mf.getR2Bucket('NOTES_BACKUPS');
+        await raw.exec([
+            'CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, permission INTEGER, openid TEXT, avatar TEXT, access_expires_at INTEGER, created_at INTEGER DEFAULT(unixepoch()), updated_at INTEGER DEFAULT(unixepoch()));',
+            'CREATE TABLE feeds (id INTEGER PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id), alias TEXT, title TEXT, content TEXT NOT NULL, summary TEXT NOT NULL DEFAULT "", kind TEXT, draft INTEGER NOT NULL DEFAULT 1, listed INTEGER NOT NULL DEFAULT 1, top INTEGER NOT NULL DEFAULT 0, created_at INTEGER DEFAULT(unixepoch()), updated_at INTEGER DEFAULT(unixepoch()));',
+            'CREATE TABLE info (key TEXT UNIQUE NOT NULL, value TEXT NOT NULL);',
+            'CREATE TABLE hashtags (id INTEGER PRIMARY KEY, name TEXT, created_at INTEGER DEFAULT(unixepoch()), updated_at INTEGER DEFAULT(unixepoch()));',
+            'CREATE TABLE feed_hashtags (id INTEGER PRIMARY KEY, feed_id INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE, hashtag_id INTEGER NOT NULL REFERENCES hashtags(id), created_at INTEGER DEFAULT(unixepoch()), updated_at INTEGER DEFAULT(unixepoch()));',
+            'CREATE TABLE writing_tag_options (id INTEGER PRIMARY KEY,owner_id INTEGER,scope TEXT,name TEXT,created_at INTEGER DEFAULT(unixepoch()), UNIQUE(owner_id,scope,name));',
+            'CREATE TABLE rss_write_budget (day TEXT PRIMARY KEY, reserved INTEGER NOT NULL);',
+            "INSERT INTO users(id,username,permission,openid) VALUES(1,'fixture',1,'41'),(2,'other',2,'42');",
+            "INSERT INTO feeds(id,uid,title,content,kind,draft) VALUES(10,1,'public','public fixture','article',0),(11,2,'other note','other secret','memo',0);",
+            "INSERT INTO feeds(id,uid,alias,title,content,kind,draft,listed,created_at) VALUES(20,1,'old-alias','old diary','Legacy diary','diary',0,0,unixepoch('2025-01-01')),(21,1,NULL,NULL,'Private draft','memo',1,0,unixepoch('2025-01-01'));",
+        ].join('\n'));
+        const env = { DB:raw, NOTES_BACKUPS:bucket, NOTES_BACKUP_KEY:'a1'.repeat(32), OWNER_GITHUB_ID:'41',
+            JWT_SECRET:'test-only-notes-signing-secret-32-chars',RIN_GITHUB_CLIENT_ID:'fixture',RIN_GITHUB_CLIENT_SECRET:'fixture' } as unknown as Env;
+        const db=drizzle(env.DB,{schema});
+        const api=runRequestContext(env,db,()=>({ notes:NotesService(),backups:NotesBackupService() }));
+        const token=(id:number)=>new SignJWT({id}).setProtectedHeader({alg:'HS256'}).setExpirationTime('1h')
+            .sign(new TextEncoder().encode(env.JWT_SECRET));
+        const [a,b]=await Promise.all([token(1),token(2)]);
+        const request=(path:string, auth?:string, body?:unknown, method?:string)=>{
+            const headers:Record<string,string>={};
+            if(auth)headers.Authorization='Bearer '+auth;
+            if(body!==undefined)headers['Content-Type']='application/json';
+            const service=path.startsWith('/notes-backups')?api.backups:api.notes;
+            return runRequestContext(env,db,()=>service.handle(new Request('http://localhost'+path,{
+                headers,method:method??(body===undefined?'GET':'POST'),body:body===undefined?undefined:JSON.stringify(body),
+            })));
+        };
+        const json=async <T=any>(path:string, auth=a, body?:unknown, method?:string)=>{
+            const result=await request(path,auth,body,method);
+            expect(result.status, await result.clone().text()).toBe(200);
+            return await result.json() as T;
+        };
+        expect((await request('/notes/')).status).toBe(403);
+        expect((await request('/notes/20',b)).status).toBe(404);
+        expect((await request('/notes/10',a)).status).toBe(404);
+        expect((await json('/notes/?view=diary')).notes.map((row:any)=>row.id)).toEqual([20]);
+        expect((await json('/notes/?view=draft')).notes.map((row:any)=>row.id)).toEqual([21]);
+        const newNote={title:'=1+1',kind:'memo',content:longBody,draft:false,pinned:true,tags:['合成标签'],
+            day:'2026-12-08',clientKey:'notes-fixture-idempotent-id'};
+        const created=await json('/notes/',a,newNote);
+        expect(await json('/notes/',a,newNote)).toEqual(created);
+        const id=created.insertedId;
+        const opened=await json('/notes/'+id);
+        const {clientKey,...update}=newNote;
+        const writes=await Promise.all(['first','second'].map(word=>request('/notes/'+id,a,{
+            ...update,content:longBody+word,tags:[word],revision:opened.revision,
+        })));
+        expect(writes.map(response=>response.status).sort()).toEqual([200,409]);
+        const latest=await json('/notes/'+id);
+        expect(latest.tags).toEqual([latest.content.slice(longBody.length)]);
+        expect((await json('/notes/?view=memo&q=🙂')).notes[0]).toMatchObject({id,title:'=1+1',pinned:true});
+        expect((await json('/notes/?view=diary&day=2025-01-01')).notes.map((row:any)=>row.id)).toEqual([20]);
+
+        expect((await request('/notes-backups/settings',b)).status).toBe(403);
+        expect(await json('/notes-backups/settings')).toMatchObject({available:true,automatic:false});
+        const saved=await json('/notes-backups/',a,undefined,'POST');
+        expect(await json('/notes-backups/',a,undefined,'POST')).toEqual(saved);
+        const backup=saved.backup;
+        expect(backup).toMatchObject({diary:1,memo:2,drafts:1});
+        expect(backup.filename).toMatch(/私密笔记-\d{4}-\d{2}-\d{2}_\d{6}-[0-9a-f]{16}\.xlsx$/);
+        const records=await json('/notes-backups/?month='+backup.id.slice(0,7));
+        expect(records.backups).toEqual([backup]);
+        const object=await bucket.get('notes-backup/v1/1/files/'+backup.id);
+        expect(object).not.toBeNull();
+        expect(new TextDecoder().decode(await object!.arrayBuffer())).not.toContain('Legacy diary');
+        const workbook=await request(`/notes-backups/${backup.id}/download`,a);
+        expect(workbook.status).toBe(200);
+        const sheets=unzipSync(new Uint8Array(await workbook.arrayBuffer()));
+        const notesXml=strFromU8(sheets['xl/worksheets/sheet1.xml']);
+        expect(notesXml).toContain('t="inlineStr"><is><t xml:space="preserve">=1+1');
+        expect(notesXml).not.toContain('<f>');
+        expect(strFromU8(sheets['xl/worksheets/sheet3.xml'])).toContain('&lt;tag&gt;');
+
+        await raw.prepare('DELETE FROM feeds WHERE id=20').run();
+        await raw.prepare("UPDATE feeds SET title='current version' WHERE id=?").bind(id).run();
+        const path=`/notes-backups/${backup.id}/restore`;
+        expect((await json(path)).notes.map((note:any)=>[note.id,note.state]))
+            .toEqual([[20,'missing'],[21,'same'],[id,'conflict']]);
+        expect((await json(path,a,{ids:[20,id]})).restored).toEqual([20]);
+        expect((await json(path,a,{ids:[20,id]})).restored).toEqual([]);
+        expect(await raw.prepare('SELECT alias,title,listed FROM feeds WHERE id=20').first())
+            .toMatchObject({alias:'old-alias',title:'old diary',listed:0});
+        expect(await raw.prepare('SELECT title FROM feeds WHERE id=?').bind(id).first('title')).toBe('current version');
+        const copied=await json(path,a,{ids:[id],copyConflicts:true});
+        expect(copied.copies).toHaveLength(1);
+        expect((await json(path,a,{ids:[id],copyConflicts:true})).copies).toEqual(copied.copies);
+        expect(await raw.prepare('SELECT title FROM feeds WHERE id=?').bind(copied.copies[0].id).first('title')).toBe('=1+1');
+        await json('/notes-backups/settings',a,{automatic:true});
+        const tick=Date.parse('2026-12-08T19:30:00Z');
+        await Promise.all([runScheduledNoteBackup(env,tick),runScheduledNoteBackup(env,tick)]);
+        expect((await bucket.list({prefix:'notes-backup/v1/1/runs/'})).objects).toHaveLength(1);
+        const before=(await bucket.list({prefix:'notes-backup/v1/1/files/'})).objects.length;
+        await runScheduledNoteBackup(env,tick+86400_000);
+        expect((await bucket.list({prefix:'notes-backup/v1/1/files/'})).objects).toHaveLength(before);
+    } finally { await mf.dispose(); }
+},30_000);

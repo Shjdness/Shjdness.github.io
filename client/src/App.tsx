@@ -19,14 +19,13 @@ import { Tips, TipsPage } from './components/tips.tsx'
 import { useTranslation } from 'react-i18next'
 import { HomePage } from './page/home.tsx'
 import { BlogHomePage } from './page/blog_home.tsx'
-import { DiaryPage } from './page/diary.tsx'
-import { MemoPage } from './page/memo.tsx'
 import { PomodoroProvider } from './state/pomodoro.tsx'
 import { accountIdFromToken } from './data/local-first'
 
 const GalleryPage = lazy(() => import('./page/gallery').then(module => ({ default: module.GalleryPage })))
 const FeedPage = lazy(() => import('./page/feed').then(module => ({ default: module.FeedPage })))
 const WritingPage = lazy(() => import('./page/writing').then(module => ({ default: module.WritingPage })))
+const NotesPage = lazy(() => import('./page/notes').then(module => ({ default: module.NotesPage })))
 const PrivateLifePage = lazy(() => import('./page/life.tsx').then(module => ({ default: module.PrivateLifePage })))
 
 const LIFE_PROFILE_CACHE = 'shjdshy-life-profile';
@@ -107,8 +106,12 @@ function App() {
             <RouteMe path="/blog/articles"><FeedsPage /></RouteMe>
             <RouteMe path="/blog/drafts"><FeedsPage fixedType="draft" /></RouteMe>
             <RouteMe path="/blog/timeline"><TimelinePage /></RouteMe>
-            <RouteMe path="/blog/diary"><DiaryPage /></RouteMe>
-            <RouteMe path="/blog/memos"><MemoPage /></RouteMe>
+            <Route path="/blog/diary"><Redirect to={/^#diary-[1-9]\d{0,14}$/.test(window.location.hash) ? '/blog/notes/diary?id=' + window.location.hash.slice(7) : '/blog/notes/diary'} /></Route>
+            <Route path="/blog/memos"><Redirect to="/blog/notes/memo" /></Route>
+            <RouteMe path="/blog/notes"><NotesPage /></RouteMe>
+            <RouteMe path="/blog/notes/diary"><NotesPage view="diary" /></RouteMe>
+            <RouteMe path="/blog/notes/memo"><NotesPage view="memo" /></RouteMe>
+            <RouteMe path="/blog/notes/draft"><NotesPage view="draft" /></RouteMe>
             <RouteMe path="/blog/gallery"><GalleryPage /></RouteMe>
             <RouteMe path="/blog/writing" paddingClassName='mx-4'>
               <WritingPage />

@@ -15,12 +15,13 @@ import {quotaResponse} from './utils/write-budget';
 import {frontendOrigin} from './utils/frontend-origin';
 import { runRequestContext } from "./utils/di";
 import {limitRequestBody} from './utils/request-body';
+import {runScheduledNoteBackup} from './services/notes-backup';
 export type DB = DrizzleD1Database<typeof import("./db/schema")>;
 
 function protectResponseCache(request: Request, url: URL, response: Response): Response {
   // Match whole path segments so public routes with similar names keep their policy.
   const path = url.pathname.replace(/\/+$/, '');
-  const privateRoute = /^\/(?:life|habit|pomodoro|rss|user|storage)(?:\/|$)/.test(path)
+  const privateRoute = /^\/(?:life|habit|pomodoro|rss|user|storage|notes|notes-backups)(?:\/|$)/.test(path)
     || /^\/(?:config\/(?:server|cache)|tag\/options|feed\/(?:diary|memo|drafts))(?:\/|$)/.test(path)
     || (path === '/feed' && url.searchParams.getAll('type').includes('draft'))
     || (path === '/tag' && url.searchParams.getAll('kind').some(kind => kind === 'diary' || kind === 'memo'))
@@ -40,6 +41,7 @@ export default {
     try{await runReportSchedule(env.DB,new Date(),{checkins:await optionalCheckinVault(env)??undefined,waitForRss:true});}catch{failed=true;}
     try{const ai=await runConfiguredReportAI(env);if(ai.failures)failed=true;}catch{failed=true;}
     try{const mail=await runConfiguredReportMail(env);if(mail.failures)failed=true;}catch{failed=true;}
+    try{await runScheduledNoteBackup(env,_event.scheduledTime);}catch{console.error('Scheduled private notes backup did not complete');}
     if(failed)throw Error('Life report schedule unavailable');
   },
   async fetch(request: Request, env: Env): Promise<Response> {

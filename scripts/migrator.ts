@@ -29,6 +29,10 @@ const S3_FOLDER = renv("S3_FOLDER", 'images/')
 const S3_REGION = renv("S3_REGION", "auto")
 const S3_FORCE_PATH_STYLE = env("S3_FORCE_PATH_STYLE", "false")
 const WEBHOOK_URL = env("WEBHOOK_URL", "")
+const notesBackupBucket = env("NOTES_BACKUP_R2_BUCKET")
+if (notesBackupBucket && (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(notesBackupBucket) || notesBackupBucket === S3_BUCKET)) {
+    throw new Error("Use a dedicated private R2 bucket for notes backups")
+}
 
 // Secrets
 const accessKeyId = env("S3_ACCESS_KEY_ID")
@@ -64,6 +68,9 @@ mode = "smart"
 
 [triggers]
 crons = ["*/5 * * * *"]
+${notesBackupBucket ? `[[r2_buckets]]
+binding = "NOTES_BACKUPS"
+bucket_name = "${notesBackupBucket}"` : ''}
 `))
 
 type D1Item = {

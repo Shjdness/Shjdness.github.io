@@ -247,7 +247,7 @@
 .habit-modal label { display:grid; gap:.35rem; margin-top:1rem; color:#9badc7; font-size:.75rem; }.habit-modal input { padding:.7rem; border:1px solid rgb(148 163 184 / .25); border-radius:.7rem; background:rgb(255 255 255 / .08); color:inherit; }
 .habit-modal>section>div { display:flex; justify-content:flex-end; gap:.5rem; margin-top:1rem; }.habit-modal button { padding:.55rem .8rem; border-radius:.68rem; background:rgb(148 163 184 / .13); }.habit-modal button:last-child { background:#e11d62; color:#fff; }
 @media (max-width:640px) { .life-title-row{align-items:center}.life-sync-status span{display:none} }
-@media (max-width:720px) { .diary-index-toggle{display:block}.diary-layout{display:block}.diary-index{display:none;position:static;max-height:none;margin-bottom:1rem}.diary-index.open{display:block}.header-clock{display:none} }
+@media (max-width:720px) { .header-clock{display:none} }
 
 /* Daily-use Life surfaces */
 .daily-planner { min-width:0; }

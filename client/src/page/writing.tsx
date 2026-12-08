@@ -64,14 +64,22 @@ export function WritingPage({ id }: { id?: number }) {
   if (ownerId === null) {
     return <p role="status">请先登录有写作权限的账号。本地稿件已保留。</p>;
   }
+  let localKind: string|null = null;
+  try { if (!id) localKind = Cache.forAccount(ownerId).get('kind'); } catch { /* Existing editor handles its own storage. */ }
+  if(localKind==='diary'||localKind==='memo'){
+    return <>
+      <p>本机有旧版私密稿。<a href={`/blog/notes/${localKind}?id=new`}>前往笔记复制旧稿</a></p>
+      <WritingEditor key={`${ownerId}:new-public`} ownerId={ownerId} separatePublicDraft />
+    </>;
+  }
   return <WritingEditor key={`${ownerId}:${id ?? 'new'}`} id={id} ownerId={ownerId} />;
 }
 
-function WritingEditor({ id, ownerId }: { id?: number; ownerId: number }) {
+function WritingEditor({ id, ownerId, separatePublicDraft }: { id?: number; ownerId: number; separatePublicDraft?: boolean }) {
   const { t } = useTranslation();
   const profile = React.useContext(ProfileContext);
   const colorMode = useColorMode();
-  const cache = Cache.forAccount(ownerId, id);
+  const cache = Cache.forAccount(ownerId, separatePublicDraft ? 'new-public' : id);
   const revision = useRef(createWritingRevision()).current;
   const loadCheckpoint = useRef(revision.checkpoint()).current;
   const live = useRef(true);
@@ -212,7 +220,7 @@ function WritingEditor({ id, ownerId }: { id?: number; ownerId: number }) {
       setCurrentId(publishedId);
       setLoadedDraft(false);
       if (!unchanged()) { keepEdited(); return; }
-      const destination = kind === 'memo' ? '/blog/memos' : kind === 'diary' ? '/blog/diary' : `/blog/feed/${publishedId}`;
+      const destination = kind === 'memo' || kind === 'diary' ? `/blog/notes/${kind}?id=${publishedId}` : `/blog/feed/${publishedId}`;
       showAlert(currentId === undefined ? t('publish.success') : t('update.success'), () => completeWritingSave({
         isCurrent, unchanged, clear: () => cache.clear(),
         leave: () => { window.location.href = destination; }, onEdited: keepEdited,
@@ -386,6 +394,10 @@ function WritingEditor({ id, ownerId }: { id?: number; ownerId: number }) {
         isCurrent,
         (data, fieldUnchanged) => {
           if (data.id !== id) throw new Error('Unexpected writing record');
+          if (data.kind==='diary'||data.kind==='memo') {
+            window.location.replace(`/blog/notes/${data.draft===1?'draft':data.kind}?id=${id}`);
+            return;
+          }
           const hadEdits = !fieldUnchanged();
           if (fieldUnchanged('title')) storeTitle(data.title || '');
           const loadedTags = data.hashtags?.map(({ name }) => `#${name}`).join(" ") || '';
@@ -456,8 +468,6 @@ function WritingEditor({ id, ownerId }: { id?: number; ownerId: number }) {
             <select value={kind} onChange={event => changeKind(event.target.value as ContentKind)}>
               <option value="article">普通文章</option>
               <option value="essay">随笔</option>
-              <option value="diary">私人日记</option>
-              <option value="memo">备忘录</option>
             </select>
           </label>
           <Input

@@ -114,6 +114,10 @@ export function FeedPage({ id, TOC, clean }: { id: string, TOC: () => JSX.Elemen
         if (error) {
           setError(apiErrorMessage(error.value));
         } else if (data && typeof data !== "string") {
+          if (ref.current === id && (data.kind === 'diary' || data.kind === 'memo')) {
+            setLocation(`/blog/notes/${data.draft ? 'draft' : data.kind}?id=${data.id}`, { replace: true });
+            return;
+          }
           setTimeout(() => {
             setFeed(data);
             setTop(data.top);

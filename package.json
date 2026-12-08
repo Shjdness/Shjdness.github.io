@@ -8,6 +8,7 @@
   ],
   "private": true,
   "overrides": {
+    "dompurify": "3.5.0",
     "katex": "0.19.1",
     "prismjs": "1.30.0",
     "postcss-selector-parser": "6.1.5",

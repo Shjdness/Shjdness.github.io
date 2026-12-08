@@ -9,7 +9,7 @@ import { reserveBackgroundWrites } from '../utils/write-budget';
 import { allowBurst } from '../utils/rate-limit';
 import { sql } from 'drizzle-orm';
 import { extractImage } from "../utils/image";
-import { canMutateFeed, canReadFeed } from "../utils/feed-permissions";
+import { canMutateFeed, canReadFeed, isPrivateFeed } from "../utils/feed-permissions";
 import { normalizeTagNames, prepareTagBinding, prepareTagIds } from "./tag";
 import { createPostWithTags,findPostCreate,postRequestHash,PostCreateConflictError,deletePostWithReceipts } from '../utils/post-create';
 
@@ -405,7 +405,7 @@ export function FeedService() {
           let pv = 0;
           let uv = 0;
           try {
-            const configured = await ClientConfig().get("counter.enabled");
+            const configured = isPrivateFeed(feed) ? false : await ClientConfig().get("counter.enabled");
             const enableVisit = configured === undefined ? true : configured;
             if (enableVisit) {
               const ip =

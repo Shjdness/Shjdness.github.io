@@ -77,8 +77,6 @@
 .site-header-spacer { height:8rem; }
 .site-header .header-clock { color:var(--ink); font-size:1rem; min-width:0; text-shadow:none; }
 .site-header .header-pomodoro { max-width:24rem; }
-.diary-index { top:8.5rem; max-height:calc(100svh - 10rem); }
-.diary-list > div { scroll-margin-top:9rem; }
 @media (min-width:1500px) {
   .site-header-row { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); }
   .site-header-nav { grid-column:2; grid-row:1; }
