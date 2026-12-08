@@ -102,7 +102,7 @@ function Workspace({ owner, token, view, canBackup }: {owner:number;token:string
         return ()=>{live=false;};
     },[active,owner,refresh]);
     return <main className={`notes-workspace${active ? ' notes-open' : ''}${active&&focused?' notes-focused':''}`}>
-        <Helmet><title>{`笔记 - ${process.env.NAME || '夏令时电波'}`}</title><meta name="robots" content="noindex,nofollow" /></Helmet>
+        <Helmet><title>{`笔记 - ${process.env.NAME}`}</title><meta name="robots" content="noindex,nofollow" /></Helmet>
         <header className="notes-toolbar"><h1>笔记</h1><div>
             {active && <button className="notes-return" onClick={returnToList}>返回列表</button>}
             {active&&<button aria-pressed={focused} onClick={()=>setFocused(value=>!value)} className="notes-focus">{focused?'退出专注':'专注模式'}</button>}
