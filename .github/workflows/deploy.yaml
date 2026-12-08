@@ -61,11 +61,13 @@ jobs:
           python3 scripts/tests/test_rss_transport.py
 
       - name: Verify notes backup storage
-        if: vars.NOTES_BACKUP_R2_BUCKET != ''
+        working-directory: site
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.NOTES_BACKUP_R2_READ_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           NOTES_BACKUP_R2_BUCKET: ${{ vars.NOTES_BACKUP_R2_BUCKET }}
+          NOTES_BACKUP_R2_READ_TOKEN: ${{ secrets.NOTES_BACKUP_R2_READ_TOKEN }}
+          WORKER_NAME: ${{ vars.WORKER_NAME }}
           S3_BUCKET: ${{ vars.S3_BUCKET }}
         run: node scripts/check-notes-backup-bucket.mjs
       - name: Deploy
@@ -95,6 +97,17 @@ jobs:
         run: |
           cd site/
           bun scripts/migrator.ts
+
+      - name: Verify deployed notes backup binding
+        if: vars.NOTES_BACKUP_R2_BUCKET != ''
+        working-directory: site
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          NOTES_BACKUP_R2_BUCKET: ${{ vars.NOTES_BACKUP_R2_BUCKET }}
+          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+        run: node scripts/check-notes-backup-bucket.mjs --after-deploy
 
       - name: Verify deployed Worker
         env:
