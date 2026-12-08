@@ -187,6 +187,7 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
                             navigate(savedPeriod?`/life/plans?period=${savedPeriod}&id=${id}`:group?workspaceLink(String(id)):`${base}/${targetView(form)}?id=${id}`);
                         }
                     }}
+                    onDiscarded={()=>{setNotice('已移除本机暂存稿。');setRefresh(value=>value+1);returnToList();}}
                     onDeleted={id=>{setResult(current=>current&&({...current,notes:current.notes.filter(note=>note.id!==id)}));setNotice('云端记录已删除。');setRefresh(value=>value+1);returnToList();}}
                     onPublished={id=>{setRefresh(value=>value+1);navigate(`${base}/published?id=${id}`);}} />
                     : <p className="notes-empty-reader">选择一条笔记，或新建笔记。</p>}
@@ -199,9 +200,9 @@ function initialForm(kind: Kind, draft:boolean): NoteForm {
     return {kind,title:'',content:'',day:new Date(Date.now()+8*3600_000).toISOString().slice(0,10),draft,pinned:false,tags:[]};
 }
 
-function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLegacy, onSaved, onPublished, onCopy, onDeleted,group,related,slot,period,icTemplate }:
+function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLegacy, onSaved, onPublished, onCopy, onDeleted,onDiscarded,group,related,slot,period,icTemplate }:
     {owner:number;token:string;id:string;defaultKind:Kind;defaultDraft:boolean;canRecoverLegacy:boolean;
-        onSaved:(id?:number,form?:NoteForm)=>void;onPublished:(id:number)=>void;onCopy:()=>void;onDeleted:(id:number)=>void;
+        onSaved:(id?:number,form?:NoteForm)=>void;onPublished:(id:number)=>void;onCopy:()=>void;onDeleted:(id:number)=>void;onDiscarded:()=>void;
         group?:string;related?:string;slot?:string;period?:Period;icTemplate:boolean}) {
     const record = id==='new'?slot??defaultKind:id;
     const storage = draftKey(owner,record);
@@ -214,7 +215,7 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
     const [unassigned,setUnassigned] = useState(false);
     const [mode,setMode] = useState<'edit'|'preview'|'split'>('edit');
     const [confirmPublish,setConfirmPublish] = useState(false);
-    const [confirmDelete,setConfirmDelete] = useState(false);
+    const [confirmDelete,setConfirmDelete] = useState<'cloud'|'local'>();
     const [settingsOpen,setSettingsOpen] = useState(false);
     const [tagOptions,setTagOptions] = useState<string[]>([]);
     const [todoOptions,setTodoOptions]=useState<LifeTodo[]>();
@@ -475,6 +476,15 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
         }
         finally {if(isActive())setBusy(false);}
     };
+    const discardLocal = async () => {
+        if (!isActive()||busy||!localRef.current)return;
+        setBusy(true);
+        try {
+            await setCached(storage,null,owner);
+            if (isActive())onDiscarded();
+        } catch {if(isActive())setStatus('暂未移除本机暂存稿，请重试。');}
+        finally {if(isActive())setBusy(false);}
+    };
     useEffect(()=>{
         if (confirmPublish && !publishDialog.current?.open) publishDialog.current?.showModal();
     },[confirmPublish]);
@@ -575,7 +585,8 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
                         return <button key={tag} type="button" aria-pressed={has} onClick={()=>change({...local,tagsInput:(has?selected.filter(name=>name!==tag):[...selected,tag]).join('，')})}>{tag}</button>;
                     })}</div>}
                     {isArticle(local.form.kind)&&<label>摘要<textarea rows={3} value={local.form.summary??''} maxLength={5000} onChange={e=>change({...local,form:{...local.form,summary:e.target.value}})} /></label>}
-                    {cloud&&<button type="button" onClick={()=>setConfirmDelete(true)}>删除</button>}
+                    <button type="button" onClick={()=>setConfirmDelete('local')}>移除本机稿</button>
+                    {cloud&&<button type="button" onClick={()=>setConfirmDelete('cloud')}>删除云端记录</button>}
                     {!isPlan&&!isArticle(local.form.kind)&&<button type="button" onClick={()=>void copyAsArticle()}>复制为文章草稿</button>}
                     {canRecoverLegacy&&!local.form.content.trim()&&<button type="button" onClick={recoverOlderWriting}>恢复更早的浏览器写作稿</button>}
                 </details>
@@ -586,7 +597,7 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
             </fieldset>
         </form> : cloud ? <><header className="notes-detail-head">
             <div><h2>{cloud.title}</h2><small>{isPlan&&planWindow?`${planTags[planWindow.period]} · ${planWindow.start} 至 ${planWindow.end}`:`${cloud.day} · ${noteKindLabels[cloud.kind]}`}{cloud.draft?' · 草稿':''}</small></div>
-            <div><button onClick={editCloud}>继续编辑</button><button disabled={busy} type="button" onClick={()=>setConfirmDelete(true)}>删除</button>
+            <div><button onClick={editCloud}>继续编辑</button><button disabled={busy} type="button" onClick={()=>setConfirmDelete('cloud')}>删除</button>
             {isPlan&&nextAction(cloud.content)&&<Link href={`/life/todos?plan=${cloud.id}`}>安排下一步</Link>}
             {!isPlan&&!isArticle(cloud.kind)&&<>
                 <Link href={`${base}/memo?collection=${encodeURIComponent('后日谈')}&related=${cloud.id}&id=new`}>写后日谈</Link>
@@ -615,13 +626,17 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
                 <button className="notes-publish" type="button" onClick={()=>{publishDialog.current?.close();void publish();}}>确认公开发布</button>
             </div>
         </dialog>}
-        {confirmDelete&&cloud&&<dialog ref={deleteDialog} className="notes-publish-dialog" aria-label="确认删除" onClose={()=>setConfirmDelete(false)}>
-            <h2>删除「{cloud.title||'未命名记录'}」？</h2>
-            <p>{isArticle(cloud.kind)&&!cloud.draft?'删除后，公开链接将无法访问。':'删除后，此记录会从云端列表移除。'}
-                {editing?' 此记录的本机修改也会移除。':''}</p>
+        {confirmDelete&&<dialog ref={deleteDialog} className="notes-publish-dialog" aria-label="确认删除" onClose={()=>setConfirmDelete(undefined)}>
+            <h2>{confirmDelete==='local'?'移除本机暂存稿？':`删除「${cloud?.title||'未命名记录'}」？`}</h2>
+            {confirmDelete==='local'?<p>这会移除当前浏览器的暂存内容。{local?.attempt?'如果之前的同步状态未确认，可到云端列表查看是否已收到。':''}</p>
+                :<p>{cloud&&isArticle(cloud.kind)&&!cloud.draft?'删除后，公开链接将无法访问。':'删除后，此记录会从云端列表移除。'}
+                    {editing?' 此记录的本机修改也会移除。':''}</p>}
             <div className="notes-publish-actions">
                 <button autoFocus type="button" onClick={()=>deleteDialog.current?.close()}>取消</button>
-                <button className="notes-publish" type="button" onClick={()=>{deleteDialog.current?.close();void removeNote();}}>确认删除</button>
+                <button className="notes-publish" type="button" onClick={()=>{
+                    deleteDialog.current?.close();
+                    if(confirmDelete==='local')void discardLocal();else void removeNote();
+                }}>{confirmDelete==='local'?'确认移除':'确认删除'}</button>
             </div>
         </dialog>}
     </>;
