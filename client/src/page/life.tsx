@@ -12,6 +12,7 @@ import { PomodoroView } from '../features/life/pomodoro';
 import { RssView } from '../features/life/rss';
 import { LifeReportsView } from '../features/life/reports';
 import { LifeCheckinView } from '../features/life/check-in';
+import { NotesPage } from './notes';
 
 export function PrivateLifePage({ section }: { section: LifeSection }) {
   const profile = useContext(ProfileContext);
@@ -22,6 +23,7 @@ export function PrivateLifePage({ section }: { section: LifeSection }) {
 function LifeSectionPage({ section }: { section: LifeSection }) {
   if (section === 'life') return <LifeOverview />;
   if (section === 'reports') return <LifeReportsView />;
+  if (section === 'plans') return <NotesPage view="memo" isPlans />;
   if (section === 'check-in') return <LifeCheckinView />;
   if (section === 'todos') return <TodoView />;
   if (section === 'habits') return <HabitView />;

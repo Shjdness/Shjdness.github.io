@@ -175,17 +175,20 @@ export function TodoBoard() {
 export function TodoView() {
   const store = useTodos();
   const now = useMinuteClock();
-  const validDate = isoDayParam(new URLSearchParams(useSearch()).get('date'));
+  const params=new URLSearchParams(useSearch());
+  const validDate = isoDayParam(params.get('date'));
+  const fromPlan=/^[1-9]\d{0,14}$/.test(params.get('plan')??'')?params.get('plan')!:undefined;
+  const task=/^[1-9]\d{0,14}$/.test(params.get('todo')??'')?Number(params.get('todo')):undefined;
   const [showOther, setShowOther] = useState(false);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Partial<Record<TodoType, boolean>>>({});
   return <LifeLayout section="todos" title="待办与记录">
-    <DailyBasicsPlanner initialDate={validDate} />
+    <DailyBasicsPlanner key={fromPlan??''} initialDate={validDate} fromPlan={fromPlan} />
     <div className="todo-workspace">
       <SaveError store={store} />
       <div className="todo-workspace-tools"><input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索全部清单" aria-label="搜索全部清单" /><button type="button" aria-expanded={showOther || Boolean(query.trim())} onClick={() => setShowOther(open => !open)} disabled={Boolean(query.trim())}>构想、成功与每日执行</button></div>
       <div className="todo-columns">{TODO_COLUMNS.filter(column => column.type === 'task' || showOther || query.trim()).map(column => {
-        const items = todosInColumn(store.items, column.type, query);
+        const items = todosInColumn(store.items, column.type, query).filter(item=>!task||item.id===task);
         const searching = Boolean(query.trim());
         const showingAll = searching || Boolean(expanded[column.type]);
         const visible = showingAll ? items : items.slice(0, 5);

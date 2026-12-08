@@ -4,20 +4,38 @@ import {accountIdFromToken,enqueueMutation,getCached,getSyncQueue,setCached} fro
 import {CLOUD_REFRESH_EVENT,lifeApi,readLifeTodos,shanghaiDay,type DailyBasic,type LifeTodo} from './model';
 import {assertCurrentAccount,createForAccount,mergePendingBasics,normalizeBasics,rememberLocalId,resolveBasicId} from './sync';
 import {patchCalendarCache} from './habits';
+import {Link} from 'wouter';
+import {notesRequest} from '../../page/notes-api';
+import {nextAction,planCollection} from '../../page/note-plans';
+import {collectionPrefix} from '../../page/note-collections';
 
-export function DailyBasicsPlanner({initialDate}:{initialDate?:string}){
+export function DailyBasicsPlanner({initialDate,fromPlan}:{initialDate?:string;fromPlan?:string}){
  const owner=accountIdFromToken(getCookie('token'));
- return owner?<PlannerOwner key={`${owner}:${initialDate??''}`} owner={owner} initialDate={initialDate}/>:null;
+ return owner?<PlannerOwner key={`${owner}:${initialDate??''}`} owner={owner} initialDate={initialDate} fromPlan={fromPlan}/>:null;
 }
-function PlannerOwner({owner,initialDate}:{owner:number;initialDate?:string}){
+function PlannerOwner({owner,initialDate,fromPlan}:{owner:number;initialDate?:string;fromPlan?:string}){
  const [selected,setSelected]=useState(initialDate),[today,setToday]=useState(shanghaiDay),[drafts,setDrafts]=useState<Record<string,string>>({});
+ const [planStatus,setPlanStatus]=useState('');
  useEffect(()=>{const timer=window.setInterval(()=>setToday(shanghaiDay()),60000);return()=>window.clearInterval(timer);},[]);
  const days=[0,1,2].map(n=>new Date(Date.parse(today+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)),date=selected??today;
+ useEffect(()=>{
+  const token=getCookie('token');
+  if(!token||!fromPlan)return;
+  const controller=new AbortController(),target=initialDate??shanghaiDay();
+  void notesRequest<{content:string;tags:string[]}>(token,'/'+fromPlan,{signal:controller.signal}).then(note=>{
+   if(controller.signal.aborted||getCookie('token')!==token)return;
+   const action=note.tags.includes(collectionPrefix+planCollection)?nextAction(note.content):undefined;
+   if(action)setDrafts(previous=>target in previous?previous:{...previous,[target]:action});
+   else setPlanStatus('请先在周期计划填写下一步。');
+  }).catch(()=>{if(!controller.signal.aborted)setPlanStatus('暂时无法读取计划，可继续手动安排。');});
+  return ()=>controller.abort();
+ },[fromPlan,initialDate]);
  // Per-date composer buffers survive tab changes; existing local/queued records
  // remain in their original account/date cache, never moved by merely browsing.
- return <section className="today-basics daily-planner"><header><h2>每日三件事</h2></header>
+ return <section className="today-basics daily-planner"><header><h2>每日三件事</h2><Link href="/life/plans">周期计划</Link></header>
   <nav aria-label="安排日期">{days.map((day,i)=><button key={day} aria-pressed={day===date} onClick={()=>setSelected(i===0?undefined:day)}>{['今天','明天','后天'][i]}</button>)}</nav>
   <p className="daily-plan-date">{new Date(date+'T12:00:00Z').toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',weekday:'long'})}（北京时间）</p>
+  {planStatus&&<p role="status">{planStatus}</p>}
   <PlanDay key={date} owner={owner} date={date} days={days} draft={drafts[date]??''} setDraft={value=>setDrafts(current=>({...current,[date]:value}))}/>
  </section>;
 }

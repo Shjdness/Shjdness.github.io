@@ -10,6 +10,7 @@ import { runRequestContext } from '../utils/di';
 import { noteBodySegments } from '../utils/notes-workbook';
 import { NotesService } from './notes';
 import { NotesBackupService, runScheduledNoteBackup } from './notes-backup';
+import { TagService } from './tag';
 
 const longBody = '🙂 & <tag>\r\n'.repeat(1500);
 it('preserves long Markdown segments within Excel cell limits', () => {
@@ -46,7 +47,7 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         const env = { DB:raw, NOTES_BACKUPS:bucket, NOTES_BACKUP_KEY:'a1'.repeat(32), OWNER_GITHUB_ID:'41',S3_ACCESS_HOST:'https://example.invalid',
             JWT_SECRET:'test-only-notes-signing-secret-32-chars',RIN_GITHUB_CLIENT_ID:'fixture',RIN_GITHUB_CLIENT_SECRET:'fixture' } as unknown as Env;
         const db=drizzle(env.DB,{schema});
-        const api=runRequestContext(env,db,()=>({ notes:NotesService(),backups:NotesBackupService() }));
+        const api=runRequestContext(env,db,()=>({ notes:NotesService(),backups:NotesBackupService(),tags:TagService() }));
         const token=(id:number)=>new SignJWT({id}).setProtectedHeader({alg:'HS256'}).setExpirationTime('1h')
             .sign(new TextEncoder().encode(env.JWT_SECRET));
         const [a,b]=await Promise.all([token(1),token(2)]);
@@ -54,7 +55,7 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
             const headers:Record<string,string>={};
             if(auth)headers.Authorization='Bearer '+auth;
             if(body!==undefined)headers['Content-Type']='application/json';
-            const service=path.startsWith('/notes-backups')?api.backups:api.notes;
+            const service=path.startsWith('/notes-backups')?api.backups:path.startsWith('/tag/')?api.tags:api.notes;
             return runRequestContext(env,db,()=>service.handle(new Request('http://localhost'+path,{
                 headers,method:method??(body===undefined?'GET':'POST'),body:body===undefined?undefined:JSON.stringify(body),
             })));
@@ -153,10 +154,49 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         expect((await request(publishPath,a,{...publishBody,content:'不同正文'})).status).toBe(409);
         const published = await json('/notes/'+draft.insertedId);
         expect((await request('/notes/'+draft.insertedId,a,{...article,revision:published.revision})).status).toBe(409);
+        expect((await request('/notes/'+draft.insertedId,b,{revision:published.revision},'DELETE')).status).toBe(404);
+        expect((await request('/notes/'+draft.insertedId,a,{revision:remote.revision},'DELETE')).status).toBe(409);
         const restoredArticle=await json('/notes-backups/'+archive.id+'/restore',a,{ids:[draft.insertedId],copyConflicts:true});
         expect(restoredArticle.copies).toHaveLength(1);
         expect(await raw.prepare('SELECT draft,listed,content FROM feeds WHERE id=?').bind(restoredArticle.copies[0].id).first())
             .toEqual({draft:1,listed:0,content:article.content});
         expect(await raw.prepare('SELECT draft,listed FROM feeds WHERE id=?').bind(draft.insertedId).first()).toEqual({draft:0,listed:1});
+
+        const grouping='组：阅读';
+        const exampleGroup={...newNote,title:'书目',content:'段落与感想',tags:[grouping,'主题'],clientKey:'notes-fixture-collection-1'};
+        const book=await json('/notes/',a,exampleGroup);
+        const other=await json('/notes/',b,{...exampleGroup,clientKey:'notes-fixture-collection-2'});
+        const planBody={...newNote,title:'周期计划',content:'## 下一步\n跑基线测试',summary:'{"period":"month","start":"2026-12-08","end":"2026-12-31"}',
+            tags:['组：周期计划','月度计划'],clientKey:'notes-fixture-plan-december'};
+        const plan=await json('/notes/',a,planBody);
+        const planArchive=(await json('/notes-backups/',a,undefined,'POST')).backup;
+        const filters=(group:string,tag?:string)=>'/notes/?'+new URLSearchParams({view:'memo',group,...(tag?{tag}:{})});
+        expect((await json(filters(grouping,'主题'))).notes.map((row:any)=>row.id)).toEqual([book.insertedId]);
+        expect((await json(filters('组：周期计划','月度计划'))).notes.map((row:any)=>row.id)).toEqual([plan.insertedId]);
+        expect((await json(filters('组：周期计划'),b)).notes).toEqual([]);
+
+        const count=await json('/tag/options/usage?'+new URLSearchParams({scope:'memo',name:grouping}));
+        expect(count).toEqual({count:1});
+        expect((await request('/tag/options/change',a,{scope:'memo',from:grouping,to:'组：书目',count:0})).status).toBe(409);
+        expect(await json('/tag/options/change',a,{scope:'memo',from:grouping,to:'组：书目',count:1})).toEqual({changed:true});
+        expect((await json(filters('组：书目'))).notes.map((row:any)=>row.id)).toEqual([book.insertedId]);
+        expect((await json(filters(grouping),b)).notes.map((row:any)=>row.id)).toEqual([other.insertedId]);
+        expect(await json('/tag/options/change',a,{scope:'memo',from:'组：书目',count:1})).toEqual({changed:true});
+        expect((await json('/notes/'+book.insertedId)).content).toBe(exampleGroup.content);
+        expect((await json(filters('组：书目'))).notes).toEqual([]);
+
+        expect(await json('/notes/'+draft.insertedId,a,{revision:published.revision},'DELETE')).toEqual({deleted:true});
+        expect((await request('/notes/'+draft.insertedId,a)).status).toBe(404);
+        expect((await request('/notes/',a,articleAttempt)).status).toBe(409);
+        const planRevision=(await json('/notes/'+plan.insertedId)).revision;
+        expect(await json('/notes/'+plan.insertedId,a,{revision:planRevision},'DELETE')).toEqual({deleted:true});
+        const replacement=await json('/notes/',a,{...planBody,clientKey:'notes-fixture-plan-next'});
+        expect(replacement.insertedId).toBeGreaterThan(plan.insertedId);
+        const preview=await json('/notes-backups/'+planArchive.id+'/restore');
+        expect(preview.notes.find((record:{id:number})=>record.id===plan.insertedId)?.state).toBe('conflict');
+        const recovered=await json('/notes-backups/'+planArchive.id+'/restore',a,{ids:[plan.insertedId],copyConflicts:true});
+        const savedPlan=await json('/notes/'+recovered.copies[0].id);
+        expect(savedPlan.summary).toBe(planBody.summary);
+        expect(savedPlan.tags).toEqual(expect.arrayContaining(planBody.tags));
     } finally { await mf.dispose(); }
 },30_000);

@@ -2,11 +2,18 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import Elysia, { t } from "elysia";
 import type { DB } from "../_worker";
 import { feedHashtags, hashtags, writingTagOptions } from "../db/schema";
-import { getDB } from "../utils/di";
+import { getDB, getEnv } from "../utils/di";
+import { PublicCache } from "../utils/cache";
 import { setup } from "../setup";
+
+const scopeType=t.Union([t.Literal("blog"),t.Literal("diary"),t.Literal("memo")]);
+const scopedFeed="n.uid=? AND (n.kind=? OR (?='blog' AND n.kind IN ('article','essay')))";
+const usingTag=`SELECT DISTINCT n.id FROM feeds n JOIN feed_hashtags b ON b.feed_id=n.id
+  JOIN hashtags h ON h.id=b.hashtag_id WHERE ${scopedFeed} AND h.name=?`;
 
 export function TagService() {
   const db: DB = getDB();
+  const raw=getEnv().DB;
   return new Elysia({ aot: false }).use(setup()).group("/tag", (group) =>
     group
       .get("/options", async ({ uid, writer, admin, query, set }) => {
@@ -14,14 +21,51 @@ export function TagService() {
         return db.select({ name: writingTagOptions.name }).from(writingTagOptions)
           .where(and(eq(writingTagOptions.ownerId, uid), eq(writingTagOptions.scope, query.scope)))
           .orderBy(asc(writingTagOptions.name));
-      }, { query: t.Object({ scope: t.Union([t.Literal("blog"), t.Literal("diary"), t.Literal("memo")]) }) })
+      }, { query: t.Object({ scope: scopeType }) })
       .post("/options", async ({ uid, writer, admin, body, set }) => {
         if (!uid || (!writer && !admin)) { set.status = 403; return "Permission denied"; }
         const name = normalizeTagName(body.name);
         if (!name) { set.status = 400; return "Invalid tag name"; }
         await db.insert(writingTagOptions).values({ ownerId: uid, scope: body.scope, name }).onConflictDoNothing();
         return { name };
-      }, { body: t.Object({ scope: t.Union([t.Literal("blog"), t.Literal("diary"), t.Literal("memo")]), name: t.String() }) })
+      }, { body: t.Object({ scope: scopeType, name: t.String({maxLength:64}) }) })
+      .get("/options/usage",async({uid,writer,admin,query,set})=>{
+        if(!uid||(!writer&&!admin)){set.status=403;return;}
+        const name=normalizeTagName(query.name);
+        if(!name){set.status=400;return;}
+        const count=await raw.prepare(`SELECT COUNT(*) AS count FROM (${usingTag})`).bind(uid,query.scope,query.scope,name).first<number>('count');
+        return {count:count??0};
+      },{query:t.Object({scope:scopeType,name:t.String({maxLength:64})})})
+      .post("/options/change",async({uid,writer,admin,body,set})=>{
+        if(!uid||(!writer&&!admin)){set.status=403;return;}
+        const from=normalizeTagName(body.from),to=body.to===undefined?undefined:normalizeTagName(body.to);
+        if(!from||to===null||from===to){set.status=400;return;}
+        const key='tag-edit:'+crypto.randomUUID();
+        const gate='EXISTS(SELECT 1 FROM info WHERE key=?)';
+        const bindings=[uid,body.scope,body.scope,from];
+        const jobs=[raw.prepare(`INSERT INTO info(key,value) SELECT ?,'1' WHERE (SELECT COUNT(*) FROM (${usingTag}))=?
+          AND EXISTS(SELECT 1 FROM writing_tag_options WHERE owner_id=? AND scope=? AND name=?) RETURNING key`)
+          .bind(key,...bindings,body.count,uid,body.scope,from)];
+        if(to) jobs.push(
+          raw.prepare(`INSERT INTO hashtags(name) SELECT ? WHERE ${gate} AND NOT EXISTS(SELECT 1 FROM hashtags WHERE name=?)`).bind(to,key,to),
+          raw.prepare(`INSERT OR IGNORE INTO writing_tag_options(owner_id,scope,name) SELECT ?,?,? WHERE ${gate}`).bind(uid,body.scope,to,key),
+          raw.prepare(`INSERT INTO feed_hashtags(feed_id,hashtag_id)
+            SELECT affected.id,dest.id FROM (${usingTag}) affected CROSS JOIN
+            (SELECT MIN(id) AS id FROM hashtags WHERE name=?) dest
+            WHERE ${gate} AND NOT EXISTS (SELECT 1 FROM feed_hashtags b JOIN hashtags h ON h.id=b.hashtag_id
+              WHERE b.feed_id=affected.id AND h.name=?)`).bind(...bindings,to,key,to),
+        );
+        jobs.push(
+          raw.prepare(`DELETE FROM feed_hashtags WHERE hashtag_id IN(SELECT id FROM hashtags WHERE name=?)
+            AND feed_id IN(SELECT n.id FROM feeds n WHERE ${scopedFeed}) AND ${gate}`).bind(from,uid,body.scope,body.scope,key),
+          raw.prepare(`DELETE FROM writing_tag_options WHERE owner_id=? AND scope=? AND name=? AND ${gate}`).bind(uid,body.scope,from,key),
+          raw.prepare('DELETE FROM info WHERE key=?').bind(key),
+        );
+        const [ack]=await raw.batch(jobs);
+        if(!ack.results.length){set.status=409;return;}
+        if(body.scope==='blog')await PublicCache().deletePrefix('feeds_');
+        return {changed:true};
+      },{body:t.Object({scope:scopeType,from:t.String({maxLength:64}),to:t.Optional(t.String({maxLength:64})),count:t.Integer({minimum:0})})})
       .get(
         "/",
         async ({ admin, writer, uid, query }) => {

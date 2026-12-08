@@ -45,6 +45,9 @@
 .notes-workspace label { display: grid; gap: .2rem; }
 .notes-editor-meta label:has(input[type=checkbox]) { display: flex; align-items: center; }
 .notes-edit fieldset { display: grid; gap: .75rem; min-width: 0; }
+.notes-collection-admin { display:grid; gap:.4rem; min-width:0; margin-top:.4rem; }
+.notes-collection-admin > div { display:flex; gap:.25rem; flex-wrap:wrap; align-items:center; padding:.2rem 0; }
+.notes-collection-admin strong { flex-basis:100%; font-size:.9em; }
 .notes-edit textarea { width:100%; resize:vertical; font-family:inherit; line-height:1.65; }
 .notes-document textarea { min-height:min(55dvh,32rem); }
 .notes-edit pre { white-space: pre-wrap; overflow-wrap: anywhere; }

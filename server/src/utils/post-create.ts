@@ -4,6 +4,7 @@ import {isD1QuotaError} from './write-budget';
 export type PostCreateOperation={ownerId:number;clientKey:string;requestHash:string};
 export class PostCreateConflictError extends Error {}
 const receiptKey=(operation:PostCreateOperation)=>`post-create:v1:${operation.ownerId}:${operation.clientKey}`;
+export const NEXT_FEED_ID_SQL="MAX(COALESCE((SELECT MAX(id) FROM feeds),0),COALESCE((SELECT CAST(value AS INTEGER) FROM info WHERE key='feed-id-floor:v1'),0))+1";
 
 export async function postRequestHash(value:Record<string,unknown>) {
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)));
@@ -26,16 +27,23 @@ export async function findPostCreate(db:D1Database,operation:PostCreateOperation
 
 /** Keep a tombstone so a reused SQLite rowid cannot turn an old retry into an
  * acknowledgement of an unrelated new record. Called only after route auth. */
-export async function deletePostWithReceipts(db:D1Database,ownerId:number,id:number,draftOnly=false) {
+export async function deletePostWithReceipts(db:D1Database,ownerId:number,id:number,draftOnly=false,
+  expected?:{sql:string;params:unknown[]}) {
   const prefix=`post-create:v1:${ownerId}:`;
   const receiptSql="UPDATE info SET value=json_remove(json_set(value,'$.deleted',json('true')),'$.requestHash') WHERE key>=? AND key<? AND json_extract(value,'$.insertedId')=?";
+  const condition=(draftOnly?' AND draft=1':'')+(expected?' AND ('+expected.sql+')':'');
+  const previous=expected?.params??[];
   const results=await db.batch<{id:number}>([
-    draftOnly
-      ? db.prepare(receiptSql+' AND EXISTS(SELECT 1 FROM feeds WHERE id=? AND uid=? AND draft=1)').bind(prefix,prefix+'\uffff',id,id,ownerId)
-      : db.prepare(receiptSql).bind(prefix,prefix+'\uffff',id),
-    db.prepare('DELETE FROM feeds WHERE id=? AND uid=?'+(draftOnly?' AND draft=1':'')+' RETURNING id').bind(id,ownerId),
+    db.prepare(receiptSql+' AND EXISTS(SELECT 1 FROM feeds WHERE id=? AND uid=?'+condition+')')
+      .bind(prefix,prefix+'\uffff',id,id,ownerId,...previous),
+    db.prepare(`INSERT INTO info(key,value) SELECT 'feed-id-floor:v1',? WHERE EXISTS(SELECT 1 FROM feeds WHERE id=? AND uid=?${condition})
+      ON CONFLICT(key) DO UPDATE SET value=CAST(MAX(CAST(info.value AS INTEGER),CAST(excluded.value AS INTEGER)) AS TEXT)`)
+      .bind(String(id),id,ownerId,...previous),
+    db.prepare(`INSERT OR IGNORE INTO info(key,value) SELECT ?,'1' WHERE EXISTS(SELECT 1 FROM feeds WHERE id=? AND uid=?${condition})`)
+      .bind('feed-deleted:v1:'+id,id,ownerId,...previous),
+    db.prepare('DELETE FROM feeds WHERE id=? AND uid=?'+condition+' RETURNING id').bind(id,ownerId,...previous),
   ]);
-  return results[1].results.length===1;
+  return results[3].results.length===1;
 }
 
 // Capture the immediately preceding post INSERT's rowid once. Materialization

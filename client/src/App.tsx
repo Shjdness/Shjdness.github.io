@@ -142,6 +142,7 @@ function App() {
             <RouteMe path="/life/habits" paddingClassName='mx-4'><PrivateLifePage section="habits" /></RouteMe>
             <RouteMe path="/life/todos" paddingClassName='mx-4'><PrivateLifePage section="todos" /></RouteMe>
             <RouteMe path="/life/reports" paddingClassName='mx-4'><PrivateLifePage section="reports" /></RouteMe>
+            <RouteMe path="/life/plans" paddingClassName='mx-4'><PrivateLifePage section="plans" /></RouteMe>
             <RouteMe path="/life/check-in" paddingClassName='mx-4'><PrivateLifePage section="check-in" /></RouteMe>
             <RouteMe path="/life/calendar" paddingClassName='mx-4'><PrivateLifePage section="calendar" /></RouteMe>
             <RouteMe path="/life/year" paddingClassName='mx-4'><PrivateLifePage section="year" /></RouteMe>

@@ -1,10 +1,11 @@
 import Elysia, { t } from 'elysia';
+import { sql } from 'drizzle-orm';
 import type { D1Database } from '@cloudflare/workers-types';
 import { feeds } from '../db/schema';
 import { setup } from '../setup';
 import { getDB, getEnv } from '../utils/di';
 import { PublicCache } from '../utils/cache';
-import { createPostWithTags, findPostCreate, postRequestHash, PostCreateConflictError } from '../utils/post-create';
+import { createPostWithTags, deletePostWithReceipts, findPostCreate, NEXT_FEED_ID_SQL, postRequestHash, PostCreateConflictError } from '../utils/post-create';
 import { normalizeTagNames, prepareTagIds } from './tag';
 
 export type NoteKind = 'diary' | 'memo';
@@ -87,6 +88,13 @@ const shapeNote = async (row: PrivateNote & {listed:number}) => ({
     day: shanghaiDay(row.created_at * 1000), updatedAt: row.updated_at, revision: await noteRevision(row),
 });
 
+async function invalidatePublicNote(id:number, alias:string|null) {
+    const cache = PublicCache();
+    await cache.deletePrefix('feeds_');
+    await cache.delete('feed_'+id, false);
+    if (alias) await cache.delete('feed_'+alias, false);
+}
+
 export function NotesService() {
     const db = getDB();
     const raw = getEnv().DB;
@@ -106,6 +114,9 @@ export function NotesService() {
             }
             if (query.tag?.trim()) {
                 where.push(`EXISTS(SELECT 1 FROM json_each(${tagsSql}) WHERE value=?)`); args.push(query.tag.trim());
+            }
+            if (query.group?.trim()) {
+                where.push(`EXISTS(SELECT 1 FROM json_each(${tagsSql}) WHERE value=?)`); args.push(query.group.trim());
             }
             if (query.q?.trim()) {
                 const term = query.q.trim();
@@ -130,7 +141,7 @@ export function NotesService() {
             })), next: results.length > 30 ? `${last.top}:${last[order]}:${last.id}` : null };
         }, { query: t.Object({
             view: t.Optional(t.Union([kind,t.Literal('all'),t.Literal('draft'),t.Literal('article-drafts'),t.Literal('published')])),
-            day: t.Optional(date), tag: t.Optional(t.String({maxLength:64})), q: t.Optional(t.String({maxLength:120})),
+            day: t.Optional(date), tag: t.Optional(t.String({maxLength:64})), group: t.Optional(t.String({maxLength:64})), q: t.Optional(t.String({maxLength:120})),
             after: t.Optional(t.String({pattern:'^-?\\d{1,15}:-?\\d{1,15}:[1-9]\\d{0,14}$'})),
         }) })
         .get('/:id', async ({ uid, writer, params, set }) => {
@@ -153,7 +164,7 @@ export function NotesService() {
                 const previous = await findPostCreate(raw, operation);
                 if (previous) return previous;
                 const ids = await prepareTagIds(db, uid, body.kind, tags);
-                const insert = db.insert(feeds).values({ uid, kind: body.kind, title, content: body.content, summary: body.summary ?? '',
+                const insert = db.insert(feeds).values({ id:sql.raw(NEXT_FEED_ID_SQL), uid, kind: body.kind, title, content: body.content, summary: body.summary ?? '',
                     listed: 0, draft: Number(body.draft), top: Number(body.pinned),
                     createdAt: created === undefined ? undefined : new Date(created * 1000),
                 }).returning({ id: feeds.id }).toSQL();
@@ -175,13 +186,28 @@ export function NotesService() {
                 set.status = 409; return;
             }
             const ids = await prepareTagIds(db, uid, body.kind, tags);
-            const saved = await updateNote(raw, uid, old, { kind: body.kind, title: body.title.trim() || '未命名笔记',
+            const saved = await updateNote(raw, uid, old, { kind: body.kind, title: body.title.trim() || (isArticleKind(body.kind)?'未命名草稿':'未命名笔记'),
                 content: body.content, summary: body.summary ?? old.summary, draft: Number(body.draft), top: Number(body.pinned),
                 created: body.day === shanghaiDay(old.created_at * 1000) ? old.created_at : created ?? old.created_at,
             }, ids);
             if (!saved) { set.status = 409; return; }
             return { saved: true };
         }, { body: t.Object({ ...payload, revision: t.String({pattern:'^[0-9a-f]{64}$'}) }) })
+        .delete('/:id', async ({uid,writer,params,body,set}) => {
+            if (!uid || !writer) { set.status = 403; return; }
+            const old = positiveId.test(params.id) && await readNote(raw, uid, Number(params.id));
+            if (!old) { set.status = 404; return; }
+            if (body.revision !== await noteRevision(old)) { set.status = 409; return; }
+            const deleted = await deletePostWithReceipts(raw,uid,old.id,false,{
+                sql:`EXISTS (SELECT 1 FROM feeds n WHERE n.id=? AND n.uid=?
+                    AND n.kind IS ? AND n.title IS ? AND n.content IS ? AND n.summary IS ? AND n.draft IS ?
+                    AND n.top IS ? AND n.created_at IS ? AND n.updated_at IS ? AND n.listed IS ? AND n.alias IS ? AND ${tagsSql} IS ?)`,
+                params:[old.id,uid,old.kind,old.title,old.content,old.summary,old.draft,old.top,old.created_at,old.updated_at,old.listed,old.alias,old.tags],
+            });
+            if (!deleted) {set.status=409;return;}
+            if (isArticleKind(old.kind) && !old.draft) await invalidatePublicNote(old.id,old.alias);
+            return {deleted:true};
+        }, {body:t.Object({revision:t.String({pattern:'^[0-9a-f]{64}$'})})})
         .post('/:id/publish', async ({ uid, writer, params, body, set }) => {
             if (!uid || !writer) { set.status = 403; return; }
             const old = positiveId.test(params.id) && await readNote(raw, uid, Number(params.id));
@@ -200,10 +226,7 @@ export function NotesService() {
                     draft:0,top:old.top,created:old.created_at}, ids, old.draft ? 1 : old.listed);
                 if (!saved) { set.status = 409; return; }
             }
-            const cache = PublicCache();
-            await cache.deletePrefix('feeds_');
-            await cache.delete('feed_'+old.id, false);
-            if (old.alias) await cache.delete('feed_'+old.alias, false);
+            await invalidatePublicNote(old.id,old.alias);
             return { id: old.id };
         }, { body: t.Object({kind:articleKind,title:payload.title,content:payload.content,
             summary:t.String({maxLength:5000}),tags:payload.tags,revision:t.String({pattern:'^[a-f0-9]{64}$'})}) })
@@ -211,6 +234,6 @@ export function NotesService() {
 }
 
 export function hasPrivateArticleReference(content: string) {
-    return /(?:^|[\s("'<])(?:https?:\/\/[^\s/]+)?\/(?:private-media|notes-backups|blog\/notes|notes)(?:[/?#\s)>]|$)/im.test(content)
+    return /(?:^|[\s("'<])(?:https?:\/\/[^\s/]+)?\/(?:private-media|notes-backups|blog\/notes|notes|life)(?:[/?#\s)>]|$)/im.test(content)
         || /(?:[('<]|:\s+)(?:blob:|attachment:|data:image\/)/i.test(content);
 }

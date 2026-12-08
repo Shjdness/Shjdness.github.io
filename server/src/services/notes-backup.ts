@@ -4,7 +4,7 @@ import { setup } from '../setup';
 import { getDB, getEnv } from '../utils/di';
 import { buildNotesWorkbook } from '../utils/notes-workbook';
 import { reserveBackgroundWrites } from '../utils/write-budget';
-import { createPostWithTags, findPostCreate, postRequestHash } from '../utils/post-create';
+import { createPostWithTags, findPostCreate, NEXT_FEED_ID_SQL, postRequestHash } from '../utils/post-create';
 import { normalizeTagNames, prepareTagIds } from './tag';
 import { backupNotesScope, isArticleKind, noteColumns, tagsSql, shanghaiDay, type PrivateNote } from './notes';
 
@@ -151,7 +151,9 @@ async function compare(env:Env, uid:number, rows:PrivateNote[]) {
     ) SELECT ${columns} FROM expected JOIN feeds n ON expected.id=n.id WHERE ${backupNotesScope}`)
         .bind(JSON.stringify(expected),uid).all<PrivateNote>();
     const owned=new Map(results.map(note=>[note.id,note]));
-    const {results: present}=await env.DB.prepare('SELECT id FROM feeds WHERE id IN(SELECT value FROM json_each(?))')
+    const {results: present}=await env.DB.prepare(`WITH wanted AS (SELECT value AS id FROM json_each(?))
+        SELECT id FROM wanted WHERE EXISTS(SELECT 1 FROM feeds f WHERE f.id=wanted.id)
+            OR EXISTS(SELECT 1 FROM info WHERE key='feed-deleted:v1:'||wanted.id)`)
         .bind(JSON.stringify(rows.map(note=>note.id))).all<{id:number}>();
     const presentIds=new Set(present.map(row=>row.id));
     return rows.map(note=>{
@@ -249,8 +251,11 @@ export function NotesBackupService() {
                 if(!tags) throw new Error('Historical note tags need manual recovery');
                 const tagIds=await prepareTagIds(db,uid,note.kind,tags);
                 const insert={
-                    sql:'INSERT INTO feeds(id,uid,kind,title,content,summary,alias,draft,top,listed,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,0,?,?) RETURNING id',
-                    params:[copy?null:note.id,uid,note.kind,note.title,note.content,note.summary,copy?null:note.alias,isArticleKind(note.kind)?1:note.draft,note.top,note.created_at,note.updated_at],
+                    sql:`INSERT INTO feeds(id,uid,kind,title,content,summary,alias,draft,top,listed,created_at,updated_at)
+                        VALUES(COALESCE(?,${NEXT_FEED_ID_SQL}),CASE WHEN EXISTS(SELECT 1 FROM info WHERE key=?) THEN NULL ELSE ? END,
+                        ?,?,?,?,?,?,?,0,?,?) RETURNING id`,
+                    params:[copy?null:note.id,copy?'':'feed-deleted:v1:'+note.id,uid,note.kind,note.title,note.content,note.summary,
+                        copy?null:note.alias,isArticleKind(note.kind)?1:note.draft,note.top,note.created_at,note.updated_at],
                 };
                 try {
                     const saved=await createPostWithTags(env.DB,insert,tagIds,operation);
@@ -258,7 +263,7 @@ export function NotesBackupService() {
                 }
                 catch(error){
                     // A concurrent restoration or newly occupied ID must never be overwritten.
-                    if (copy || !await env.DB.prepare('SELECT id FROM feeds WHERE id=?').bind(note.id).first()) throw error;
+                    if (copy || !(await compare(env,uid,[note])).some(row=>row.state!=='missing')) throw error;
                 }
             }
             return {restored,copies,notes:await compare(env,uid,selected)};

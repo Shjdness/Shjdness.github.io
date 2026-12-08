@@ -51,6 +51,7 @@ export function LifeOverview() {
   return <LifeLayout section="life" title="Life">
     <div className="life-home-layout"><section className="life-home-todos"><header><h2>待办</h2><Link href="/life/todos">打开待办</Link></header><TodoBoard /></section><div className="life-home-side">
     <LifeReportsEntry />
+    <section className="today-basics"><header><h2>周期计划</h2><Link href="/life/plans">查看计划</Link></header></section>
     <section className="today-basics"><header><h2>今日三件事</h2><Link href="/life/todos">安排</Link></header>
       {overview?.basics?.length ? <ul>{overview.basics.map(item => <li key={item.id}>{item.completed ? '✓' : '○'} {item.content}</li>)}</ul> : <p>{overview ? '今日暂无安排' : '正在读取安排…'}</p>}
     </section>

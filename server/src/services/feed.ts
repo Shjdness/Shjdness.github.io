@@ -11,7 +11,7 @@ import { sql } from 'drizzle-orm';
 import { extractImage } from "../utils/image";
 import { canMutateFeed, canReadFeed, isPrivateFeed } from "../utils/feed-permissions";
 import { normalizeTagNames, prepareTagBinding, prepareTagIds } from "./tag";
-import { createPostWithTags,findPostCreate,postRequestHash,PostCreateConflictError,deletePostWithReceipts } from '../utils/post-create';
+import { createPostWithTags,findPostCreate,postRequestHash,PostCreateConflictError,deletePostWithReceipts,NEXT_FEED_ID_SQL } from '../utils/post-create';
 
 const timelineVisibility = and(eq(feeds.draft, 0), eq(feeds.listed, 1),
   or(eq(feeds.kind, 'article'), eq(feeds.kind, 'essay')));
@@ -336,6 +336,7 @@ export function FeedService() {
             const insert = db
               .insert(feeds)
               .values({
+                id: sql.raw(NEXT_FEED_ID_SQL),
                 title: title || "未命名草稿",
                 content: content || "",
                 summary,
