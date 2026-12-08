@@ -114,7 +114,12 @@ jobs:
           grep -R --fixed-strings --quiet "$API_URL" client/dist/assets
 
       - name: Add single-page-app fallback
-        run: cp client/dist/index.html client/dist/404.html
+        run: |
+          cp client/dist/index.html client/dist/404.html
+          for route in notes notes/diary notes/memo notes/draft; do
+            mkdir -p "client/dist/blog/$route"
+            cp client/dist/index.html "client/dist/blog/$route/index.html"
+          done
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
