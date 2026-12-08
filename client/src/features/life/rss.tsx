@@ -3,6 +3,7 @@ import { getCookie } from 'typescript-cookie';
 import { Helmet } from 'react-helmet';
 import { Link } from 'wouter';
 import { SpaceSwitch, MobileLifeNav } from '../../components/header';
+import { AppearanceButton } from '../../components/appearance';
 import { accountIdFromToken, clearLegacyRssCaches, enqueueMutation, getCached, getSyncQueue, setCached } from '../../data/local-first';
 import { usePomodoro } from '../../state/pomodoro';
 import { lifeApi, type RssData, type RssGroup, type RssItem, type RssStorage, type RssSubscription } from './model';
@@ -164,7 +165,10 @@ export function RssView() {
   const readerBody = selectedItem ? <div className="rss-reader-body"><span>{sourceOf(selectedItem) ? displayName(sourceOf(selectedItem)!) : selectedItem.author} · {itemDate(selectedItem)}</span><h2>{selectedItem.title}</h2>{selectedItem.summary && <p>{selectedItem.summary}</p>}</div> : null;
 
   return <main className="rss-standalone"><Helmet><title>RSS | Shjdshy</title></Helmet><section className="rss-standalone-shell">
-    {pomodoroRunning && <Link href="/life/pomodoro" className="rss-pomodoro-status" title="打开番茄钟"><i className="ri-timer-line" />{pomodoroTimer.taskName.trim() ? `${pomodoroTimer.taskName.trim()} · ${pomodoroClock}` : pomodoroClock}</Link>}
+    <div className="rss-top-actions">
+      {pomodoroRunning && <Link href="/life/pomodoro" className="rss-pomodoro-status" title="打开番茄钟"><i className="ri-timer-line" />{pomodoroTimer.taskName.trim() ? `${pomodoroTimer.taskName.trim()} · ${pomodoroClock}` : pomodoroClock}</Link>}
+      <AppearanceButton />
+    </div>
     {message && <p className="rss-message">{message}</p>}
     <div className={`rss-workspace rss-workspace-wide ${sidebarCollapsed ? 'is-sidebar-collapsed' : ''}`}>
       <aside className="rss-library">

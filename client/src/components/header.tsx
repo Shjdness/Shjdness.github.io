@@ -8,6 +8,7 @@ import { IconSmall } from "./icon";
 import { Padding } from "./padding";
 import { usePomodoro } from "../state/pomodoro";
 import { useMobileViewport } from "../hooks/useMobileViewport";
+import { AppearanceButton } from './appearance';
 
 
 export function Header({ children }: { children?: React.ReactNode }) {
@@ -25,7 +26,7 @@ export function Header({ children }: { children?: React.ReactNode }) {
                         <SpaceSwitch />
                     </div>
                     <nav className="site-header-nav" aria-label="页面栏目"><NavBar /></nav>
-                    <div className="site-header-actions"><UserAvatar profile={profile} />{children}</div>
+                    <div className="site-header-actions"><AppearanceButton /><UserAvatar profile={profile} />{children}</div>
                 </div>
             </Padding>
         </div>

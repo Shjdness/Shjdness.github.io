@@ -76,13 +76,22 @@ const output = fs.mkdtempSync(path.join(os.tmpdir(), 'site-form-theme-'));
     await page.focus('#form-theme-fixture input[type="search"]');
     assert.deepEqual(await inspect(), dark, 'Focus must not flip form backgrounds');
     await page.screenshot({ path: path.join(output, 'forms-dark.png'), fullPage: true });
-    await page.click('button[aria-label="Toggle light mode"]');
+    const appearance = 'button[aria-label="外观与背景"]';
+    const selectTheme = async label => {
+      await page.click(appearance);
+      await page.waitForSelector('.appearance-dialog[open]');
+      const button = await page.waitForFunction(text => Array.from(document.querySelectorAll('.appearance-modes button')).find(el => el.textContent === text), {}, label);
+      await button.asElement().click();
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.appearance-dialog', { hidden: true });
+    };
+    await selectTheme('浅色');
     for (const state of await inspect()) {
       assert.equal(state.scheme, 'light');
       assert.notEqual(state.color, dark[0].color);
     }
     await page.screenshot({ path: path.join(output, 'forms-light.png'), fullPage: true });
-    await page.click('button[aria-label="Toggle dark mode"]');
+    await selectTheme('深色');
     assert.deepEqual(await inspect(), dark, 'Theme switching must restore all controls');
     await page.reload({ waitUntil: 'networkidle2' });
     assert.equal(await page.$eval('html', el => el.dataset.colorMode), 'dark');

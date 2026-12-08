@@ -4,6 +4,7 @@ import { getCookie, removeCookie } from 'typescript-cookie'
 import { DefaultParams, PathPattern, Redirect, Route, Switch, useLocation } from 'wouter'
 import Footer from './components/footer'
 import { Header } from './components/header'
+import { AppearanceShell } from './components/appearance'
 import { Padding } from './components/padding'
 import useTableOfContents from './hooks/useTableOfContents.tsx'
 import { client } from './main'
@@ -90,7 +91,8 @@ function App() {
   const favicon = useMemo(() => config.get<string>("favicon"), [config])
   const pomodoroOwnerId = accountIdFromToken(getCookie('token')) === profile?.id ? profile.id : null
   return (
-    <div className={`site-shell ${location === '/' ? 'site-shell--home' : location.startsWith('/life') ? 'site-shell--life' : 'site-shell--blog'}`}>
+    <AppearanceShell area={location === '/' ? 'home' : 'inner'}
+      className={location === '/' ? 'site-shell--home' : location.startsWith('/life') ? 'site-shell--life' : 'site-shell--blog'}>
       <ClientConfigContext.Provider value={config}>
         <ProfileContext.Provider value={profile}>
           <PomodoroProvider key={pomodoroOwnerId ?? 'anonymous'} ownerId={pomodoroOwnerId}>
@@ -193,7 +195,7 @@ function App() {
           </PomodoroProvider>
         </ProfileContext.Provider>
       </ClientConfigContext.Provider>
-    </div>
+    </AppearanceShell>
   )
 }
 

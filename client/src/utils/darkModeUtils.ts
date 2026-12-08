@@ -1,9 +1,13 @@
 import { useState, useEffect } from "react";
 
 export type ThemeMode = 'light' | 'dark' | 'system';
+let sessionMode: ThemeMode | undefined;
 export function readThemeMode(): ThemeMode {
-  const value = localStorage.getItem('theme');
-  return value === 'light' || value === 'dark' ? value : 'system';
+  if (sessionMode) return sessionMode;
+  try {
+    const value = localStorage.getItem('theme');
+    return value === 'light' || value === 'dark' ? value : 'system';
+  } catch { return 'system'; }
 }
 function applyTheme(mode: ThemeMode) {
   const resolved = mode === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
@@ -12,7 +16,8 @@ function applyTheme(mode: ThemeMode) {
   window.dispatchEvent(new Event('colorSchemeChange'));
 }
 export function setThemeMode(mode: ThemeMode) {
-  localStorage.setItem('theme', mode);
+  try { localStorage.setItem('theme', mode); sessionMode = undefined; }
+  catch { sessionMode = mode; }
   applyTheme(mode);
 }
 
@@ -27,6 +32,12 @@ export function listenSystemMode() {
   applyTheme(readThemeMode());
   // 监听模式变化
   mediaQuery.addEventListener("change", darkModeHandler);
+  window.addEventListener('storage', event => {
+    if (event.key === 'theme') {
+      sessionMode = undefined;
+      applyTheme(readThemeMode());
+    }
+  });
 }
 
 export function getCurrentColorMode(): "light" | "dark" {

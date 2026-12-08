@@ -1,12 +1,14 @@
 import { Helmet } from 'react-helmet';
 import { Link } from 'wouter';
 import {useMobileViewport} from '../hooks/useMobileViewport';
+import { AppearanceButton } from '../components/appearance';
 
 export function HomePage() {
   const mobile=useMobileViewport();
   return (
     <main className="home-landing">
       <Helmet><title>{process.env.NAME}</title></Helmet>
+      <AppearanceButton className="home-appearance" />
       <section className="home-landing-card">
         <img className="home-avatar" src="/avatar.jpg" alt={`${process.env.NAME} 的头像`} />
         <p className="home-kicker">VALLHALLA</p>

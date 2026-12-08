@@ -39,9 +39,6 @@ h3,
   isolation: isolate;
   min-height: 100vh;
   min-height: 100svh;
-  --background-blur: 2px;
-  --background-brightness: 1;
-  --background-saturation: 1;
   --glass-opacity: 0.5;
   --glass-blur: 18px;
 }
@@ -56,26 +53,20 @@ h3,
 .site-shell::before {
   z-index: -2;
   inset: -8px;
+  background-image: var(--wallpaper-image, var(--wallpaper-default));
+  background-position: var(--wallpaper-position, center);
   background-repeat: no-repeat;
   background-size: cover;
-  filter: blur(var(--background-blur)) brightness(var(--background-brightness)) saturate(var(--background-saturation));
+  filter: brightness(var(--wallpaper-brightness, .94));
   transform: scale(1.01);
 }
 
-.site-shell--home::before {
-  background-image: url("/background-garden.png");
-  background-position: center top;
+.site-shell--home {
+  --wallpaper-default: url("/background-garden.png");
 }
 
-.site-shell--blog::before {
-  background-image: url("/background-inner-20261022.jpg");
-  background-position: center center;
-}
-
-.site-shell--life::before {
-  background-image: url("/background-inner-20261022.jpg");
-  background-position: center center;
-  filter: blur(var(--background-blur)) brightness(var(--background-brightness)) saturate(var(--background-saturation));
+.site-shell--blog, .site-shell--life {
+  --wallpaper-default: url("/background-inner-20261022.jpg");
 }
 
 /* Home / Blog / Life architecture */
