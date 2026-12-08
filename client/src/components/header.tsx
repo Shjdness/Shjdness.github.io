@@ -64,7 +64,6 @@ function NavBar() {
                 <NavItem mobile={false} title="Blog 首页" selected={location === '/blog'} href="/blog" />
                 <NavItem title="文章" selected={isArticle||(mobile&&location==='/blog')} href="/blog/articles" />
                 <NavItem when={profile?.canWrite === true} title="笔记" selected={location.startsWith('/blog/notes')} href="/blog/notes" />
-                <NavItem when={profile?.canWrite === true} title="写作" selected={location.startsWith('/blog/writing') || location === '/blog/drafts'} href="/blog/writing" />
             </>}
             {isLife && <>
                 <NavItem mobile={false} title="总览" selected={location === '/life'} href="/life" />

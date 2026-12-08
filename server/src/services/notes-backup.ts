@@ -6,7 +6,7 @@ import { buildNotesWorkbook } from '../utils/notes-workbook';
 import { reserveBackgroundWrites } from '../utils/write-budget';
 import { createPostWithTags, findPostCreate, postRequestHash } from '../utils/post-create';
 import { normalizeTagNames, prepareTagIds } from './tag';
-import { notesScope, noteColumns, tagsSql, shanghaiDay, type PrivateNote } from './notes';
+import { backupNotesScope, isArticleKind, noteColumns, tagsSql, shanghaiDay, type PrivateNote } from './notes';
 
 const maxRows = 3000;
 const maxPlain = 8 * 1024 * 1024;
@@ -43,9 +43,9 @@ async function snapshot(env:Env, uid:number) {
     const result = await env.DB.prepare(`WITH guard AS (
         SELECT count(*) AS n,COALESCE(sum(COALESCE(length(CAST(title AS BLOB)),0)+length(CAST(content AS BLOB))
             +length(CAST(summary AS BLOB))+COALESCE(length(CAST(alias AS BLOB)),0)+length(CAST(${tagsSql} AS BLOB))+160),0) AS bytes
-        FROM feeds n WHERE ${notesScope}
+        FROM feeds n WHERE ${backupNotesScope}
     ) SELECT guard.n AS total,guard.bytes,${noteColumns} FROM guard
-        LEFT JOIN feeds n ON ${notesScope} AND guard.n<=? AND guard.bytes<=?
+        LEFT JOIN feeds n ON ${backupNotesScope} AND guard.n<=? AND guard.bytes<=?
         ORDER BY n.id`).bind(uid,uid,maxRows,maxPlain).all<PrivateNote & {total:number;bytes:number}>();
     const size = result.results[0];
     if (!size || size.total>maxRows || size.bytes>maxPlain) return null;
@@ -68,13 +68,15 @@ async function setting(env:Env, uid:number) {
     return (await env.DB.prepare("SELECT value FROM info WHERE key=?").bind(settingsKey(uid)).first<string>('value')) === '1';
 }
 
-type BackupInfo = {id:string; filename:string; capturedAt:string; diary:number; memo:number; drafts:number; bytes:number};
+type BackupInfo = {id:string; filename:string; capturedAt:string; diary:number; memo:number; articleDrafts:number; drafts:number; bytes:number};
 function metadata(id:string, size:number, values?:Record<string,string>): BackupInfo | undefined {
     const capturedAt=values?.capturedAt;
     const numbers=['diary','memo','drafts','bytes'].map(name=>Number(values?.[name]));
+    const articleDrafts=Number(values?.articleDrafts ?? 0);
+    const total=numbers[0]+numbers[1]+articleDrafts;
     if (!capturedAt || !Number.isFinite(Date.parse(capturedAt)) || !numbers.every(n=>Number.isSafeInteger(n)&&n>=0)
-        || numbers[3]>size || numbers[0]+numbers[1]>maxRows || numbers[2]>numbers[0]+numbers[1]) return;
-    return { id,filename:nameOf(capturedAt,id),capturedAt,diary:numbers[0],memo:numbers[1],drafts:numbers[2],bytes:numbers[3] };
+        || !Number.isSafeInteger(articleDrafts) || articleDrafts<0 || total>maxRows || numbers[3]>size || numbers[2]>total || articleDrafts>numbers[2]) return;
+    return { id,filename:nameOf(capturedAt,id),capturedAt,diary:numbers[0],memo:numbers[1],articleDrafts,drafts:numbers[2],bytes:numbers[3] };
 }
 
 async function saveBackup(env:Env, uid:number, now:Date, automatic:boolean) {
@@ -99,9 +101,10 @@ async function saveBackup(env:Env, uid:number, now:Date, automatic:boolean) {
         packet.set(nonce);packet.set(new Uint8Array(ciphertext),12);
         if (automatic && !await setting(env,uid)) return {state:'paused' as const};
         const diary = copy.rows.filter(note=>note.kind==='diary').length;
+        const articleDrafts = copy.rows.filter(note=>isArticleKind(note.kind)).length;
         object = await bucket.put(key,packet,{
             onlyIf:{etagDoesNotMatch:'*'},
-            customMetadata:{ capturedAt,diary:String(diary),memo:String(copy.rows.length-diary),
+            customMetadata:{ capturedAt,diary:String(diary),memo:String(copy.rows.length-diary-articleDrafts),articleDrafts:String(articleDrafts),
                 drafts:String(copy.rows.filter(note=>note.draft).length),bytes:String(book.length) },
         }) ?? await bucket.head(key);
     }
@@ -127,7 +130,11 @@ async function openBackup(env:Env, uid:number, id:string) {
     const hash=hex(await crypto.subtle.sign('HMAC',await backupKey(env,'snapshot:'+uid,'digest'),body));
     if (id.slice(11)!==hash) throw new Error('Backup manifest checksum mismatch');
     const rows=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body)) as PrivateNote[];
-    if (!Array.isArray(rows) || rows.length!==info.diary+info.memo) throw new Error('Invalid backup manifest');
+    if (!Array.isArray(rows) || rows.length!==info.diary+info.memo+info.articleDrafts
+        || rows.filter(note=>isArticleKind(note.kind) && note.draft===1).length!==info.articleDrafts
+        || rows.some(note=>!['diary','memo','article','essay'].includes(note.kind) || (isArticleKind(note.kind) && note.draft!==1))) {
+        throw new Error('Invalid backup manifest');
+    }
     return {info,rows,workbook:plain.slice(4+length)};
 }
 
@@ -141,7 +148,7 @@ async function compare(env:Env, uid:number, rows:PrivateNote[]) {
     const columns = noteColumns.replace('n.content','CASE WHEN length(n.content)<=expected.max_chars THEN n.content END AS content');
     const {results} = await env.DB.prepare(`WITH expected AS (
         SELECT json_extract(value,'$[0]') AS id,json_extract(value,'$[1]') AS max_chars FROM json_each(?)
-    ) SELECT ${columns} FROM expected JOIN feeds n ON expected.id=n.id WHERE ${notesScope}`)
+    ) SELECT ${columns} FROM expected JOIN feeds n ON expected.id=n.id WHERE ${backupNotesScope}`)
         .bind(JSON.stringify(expected),uid).all<PrivateNote>();
     const owned=new Map(results.map(note=>[note.id,note]));
     const {results: present}=await env.DB.prepare('SELECT id FROM feeds WHERE id IN(SELECT value FROM json_each(?))')
@@ -243,7 +250,7 @@ export function NotesBackupService() {
                 const tagIds=await prepareTagIds(db,uid,note.kind,tags);
                 const insert={
                     sql:'INSERT INTO feeds(id,uid,kind,title,content,summary,alias,draft,top,listed,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,0,?,?) RETURNING id',
-                    params:[copy?null:note.id,uid,note.kind,note.title,note.content,note.summary,copy?null:note.alias,note.draft,note.top,note.created_at,note.updated_at],
+                    params:[copy?null:note.id,uid,note.kind,note.title,note.content,note.summary,copy?null:note.alias,isArticleKind(note.kind)?1:note.draft,note.top,note.created_at,note.updated_at],
                 };
                 try {
                     const saved=await createPostWithTags(env.DB,insert,tagIds,operation);

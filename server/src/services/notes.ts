@@ -3,12 +3,15 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { feeds } from '../db/schema';
 import { setup } from '../setup';
 import { getDB, getEnv } from '../utils/di';
+import { PublicCache } from '../utils/cache';
 import { createPostWithTags, findPostCreate, postRequestHash, PostCreateConflictError } from '../utils/post-create';
 import { normalizeTagNames, prepareTagIds } from './tag';
 
 export type NoteKind = 'diary' | 'memo';
+export type WorkspaceKind = NoteKind | 'article' | 'essay';
+export const isArticleKind = (kind: WorkspaceKind) => kind === 'article' || kind === 'essay';
 export type PrivateNote = {
-    id: number; kind: NoteKind; title: string | null; content: string; summary: string; alias: string | null;
+    id: number; kind: WorkspaceKind; title: string | null; content: string; summary: string; alias: string | null;
     draft: number; top: number; created_at: number; updated_at: number; tags: string;
 };
 
@@ -17,13 +20,18 @@ export const tagsSql = `COALESCE((SELECT json_group_array(name) FROM (
     WHERE f.feed_id=n.id ORDER BY h.name
 )), '[]')`;
 export const notesScope = "n.uid=? AND n.kind IN ('diary','memo')";
+const articleScope = "n.uid=? AND n.kind IN ('article','essay')";
+export const backupNotesScope = "n.uid=? AND (n.kind IN ('diary','memo') OR (n.kind IN ('article','essay') AND n.draft=1))";
+const workspaceScope = "n.uid=? AND n.kind IN ('diary','memo','article','essay')";
 export const noteColumns = `n.id,n.kind,n.title,n.content,n.summary,n.alias,n.draft,n.top,n.created_at,n.updated_at,${tagsSql} AS tags`;
 const positiveId = /^[1-9][0-9]{0,14}$/;
 const date = t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
 const kind = t.Union([t.Literal('diary'), t.Literal('memo')]);
+const articleKind = t.Union([t.Literal('article'), t.Literal('essay')]);
 const payload = {
     title: t.String({ maxLength: 500 }), content: t.String({ maxLength: 1_000_000 }),
-    kind, day: t.Optional(date), draft: t.Boolean(), pinned: t.Boolean(),
+    kind: t.Union([kind, articleKind]), day: t.Optional(date), draft: t.Boolean(), pinned: t.Boolean(),
+    summary: t.Optional(t.String({maxLength:5000})),
     tags: t.Array(t.String({ maxLength: 64 }), { maxItems: 20 }),
 };
 
@@ -37,32 +45,34 @@ function dayStart(day: string) {
 }
 
 async function readNote(db: D1Database, uid: number, id: number) {
-    return db.prepare(`SELECT ${noteColumns} FROM feeds n WHERE ${notesScope} AND n.id=?`)
-        .bind(uid, id).first<PrivateNote>();
+    return db.prepare(`SELECT ${noteColumns},n.listed FROM feeds n WHERE ${workspaceScope} AND n.id=?`)
+        .bind(uid, id).first<PrivateNote & {listed:number}>();
 }
 
-async function noteRevision(note: PrivateNote) {
+async function noteRevision(note: PrivateNote & {listed:number}) {
     const { id, kind, title, content, summary, draft, top, created_at, updated_at, tags } = note;
-    return postRequestHash({id, kind, title, content, summary, draft, top, created_at, updated_at, tags});
+    return postRequestHash({id, kind, title, content, summary, draft, top, created_at, updated_at, tags,
+        ...(isArticleKind(kind) ? {listed:note.listed,alias:note.alias} : {})});
 }
 
 /** Check the complete previous record before changing either the note or its tags. */
 async function updateNote(
-    db: D1Database, uid: number, old: PrivateNote,
-    next: { kind: NoteKind; title: string; content: string; draft: number; top: number; created: number },
+    db: D1Database, uid: number, old: PrivateNote & {listed:number},
+    next: { kind: WorkspaceKind; title: string; content: string; summary: string; draft: number; top: number; created: number },
     tagIds: number[],
+    listed = 0,
 ) {
     const key = `note-update:v1:${crypto.randomUUID()}`;
     const gate = 'EXISTS (SELECT 1 FROM info WHERE key=?)';
     const result = await db.batch<{ id: number }>([
-        db.prepare(`INSERT INTO info(key,value) SELECT ?,'1' FROM feeds n WHERE ${notesScope} AND n.id=?
+        db.prepare(`INSERT INTO info(key,value) SELECT ?,'1' FROM feeds n WHERE ${workspaceScope} AND n.id=?
             AND n.kind IS ? AND n.title IS ? AND n.content IS ? AND n.summary IS ? AND n.draft IS ?
-            AND n.top IS ? AND n.created_at IS ? AND n.updated_at IS ? AND ${tagsSql} IS ?`)
+            AND n.top IS ? AND n.created_at IS ? AND n.updated_at IS ? AND n.listed IS ? AND n.alias IS ? AND ${tagsSql} IS ?`)
             .bind(key, uid, old.id, old.kind, old.title, old.content, old.summary, old.draft,
-                old.top, old.created_at, old.updated_at, old.tags),
-        db.prepare(`UPDATE feeds SET title=?,content=?,kind=?,draft=?,listed=0,top=?,created_at=?,updated_at=unixepoch()
+                old.top, old.created_at, old.updated_at, old.listed, old.alias, old.tags),
+        db.prepare(`UPDATE feeds SET title=?,content=?,summary=?,kind=?,draft=?,listed=?,top=?,created_at=?,updated_at=unixepoch()
             WHERE id=? AND uid=? AND ${gate} RETURNING id`)
-            .bind(next.title, next.content, next.kind, next.draft, next.top, next.created, old.id, uid, key),
+            .bind(next.title, next.content, next.summary, next.kind, next.draft, listed, next.top, next.created, old.id, uid, key),
         db.prepare(`DELETE FROM feed_hashtags WHERE feed_id=? AND ${gate}`).bind(old.id, key),
         db.prepare(`INSERT INTO feed_hashtags(feed_id,hashtag_id) SELECT ?,value FROM json_each(?) WHERE ${gate}`)
             .bind(old.id, JSON.stringify(tagIds), key),
@@ -71,8 +81,8 @@ async function updateNote(
     return result[1].results.length === 1;
 }
 
-const shapeNote = async (row: PrivateNote) => ({
-    id: row.id, kind: row.kind, title: row.title ?? '', content: row.content,
+const shapeNote = async (row: PrivateNote & {listed:number}) => ({
+    id: row.id, kind: row.kind, title: row.title ?? '', content: row.content, summary: row.summary,
     draft: Boolean(row.draft), pinned: Boolean(row.top), tags: JSON.parse(row.tags) as string[],
     day: shanghaiDay(row.created_at * 1000), updatedAt: row.updated_at, revision: await noteRevision(row),
 });
@@ -84,7 +94,8 @@ export function NotesService() {
         .get('/', async ({ uid, writer, query, set }) => {
             if (!uid || !writer) { set.status = 403; return; }
             const view = query.view ?? 'all';
-            const where = [notesScope, view === 'draft' ? 'n.draft=1' : 'n.draft=0'];
+            const articleView = view === 'article-drafts' || view === 'published';
+            const where = [articleView ? articleScope : notesScope, view === 'draft' || view === 'article-drafts' ? 'n.draft=1' : 'n.draft=0'];
             const args: unknown[] = [uid];
             const order = view === 'diary' ? 'created_at' : 'updated_at';
             if (view === 'diary' || view === 'memo') { where.push('n.kind=?'); args.push(view); }
@@ -118,7 +129,7 @@ export function NotesService() {
                 day: shanghaiDay(row.created_at * 1000), updatedAt: row.updated_at,
             })), next: results.length > 30 ? `${last.top}:${last[order]}:${last.id}` : null };
         }, { query: t.Object({
-            view: t.Optional(t.Union([kind,t.Literal('all'),t.Literal('draft')])),
+            view: t.Optional(t.Union([kind,t.Literal('all'),t.Literal('draft'),t.Literal('article-drafts'),t.Literal('published')])),
             day: t.Optional(date), tag: t.Optional(t.String({maxLength:64})), q: t.Optional(t.String({maxLength:120})),
             after: t.Optional(t.String({pattern:'^-?\\d{1,15}:-?\\d{1,15}:[1-9]\\d{0,14}$'})),
         }) })
@@ -133,14 +144,16 @@ export function NotesService() {
             const tags = normalizeTagNames(body.tags);
             const created = body.day ? dayStart(body.day) : undefined;
             if (!tags || (body.day && created === undefined) || !body.content.trim()) { set.status = 400; return; }
-            const title = body.title.trim() || '未命名笔记';
+            const article = isArticleKind(body.kind);
+            if (article && !body.draft) { set.status = 400; return; }
+            const title = body.title.trim() || (article ? '未命名草稿' : '未命名笔记');
             const operation = { ownerId: uid, clientKey: body.clientKey,
                 requestHash: await postRequestHash({ ...body, tags, title, scope:'private-notes-v1' }) };
             try {
                 const previous = await findPostCreate(raw, operation);
                 if (previous) return previous;
                 const ids = await prepareTagIds(db, uid, body.kind, tags);
-                const insert = db.insert(feeds).values({ uid, kind: body.kind, title, content: body.content,
+                const insert = db.insert(feeds).values({ uid, kind: body.kind, title, content: body.content, summary: body.summary ?? '',
                     listed: 0, draft: Number(body.draft), top: Number(body.pinned),
                     createdAt: created === undefined ? undefined : new Date(created * 1000),
                 }).returning({ id: feeds.id }).toSQL();
@@ -158,13 +171,46 @@ export function NotesService() {
             const old = positiveId.test(params.id) && await readNote(raw, uid, Number(params.id));
             if (!old) { set.status = 404; return; }
             if (body.revision !== await noteRevision(old)) { set.status = 409; return; }
+            if (isArticleKind(old.kind) !== isArticleKind(body.kind) || (isArticleKind(old.kind) && (!old.draft || !body.draft))) {
+                set.status = 409; return;
+            }
             const ids = await prepareTagIds(db, uid, body.kind, tags);
             const saved = await updateNote(raw, uid, old, { kind: body.kind, title: body.title.trim() || '未命名笔记',
-                content: body.content, draft: Number(body.draft), top: Number(body.pinned),
+                content: body.content, summary: body.summary ?? old.summary, draft: Number(body.draft), top: Number(body.pinned),
                 created: body.day === shanghaiDay(old.created_at * 1000) ? old.created_at : created ?? old.created_at,
             }, ids);
             if (!saved) { set.status = 409; return; }
             return { saved: true };
         }, { body: t.Object({ ...payload, revision: t.String({pattern:'^[0-9a-f]{64}$'}) }) })
+        .post('/:id/publish', async ({ uid, writer, params, body, set }) => {
+            if (!uid || !writer) { set.status = 403; return; }
+            const old = positiveId.test(params.id) && await readNote(raw, uid, Number(params.id));
+            if (!old || !isArticleKind(old.kind)) { set.status = 404; return; }
+            const tags = normalizeTagNames(body.tags);
+            const title = body.title.trim();
+            if (!title || !body.content.trim() || !tags || hasPrivateArticleReference(body.content) || hasPrivateArticleReference(body.summary)) {
+                set.status = 400; return;
+            }
+            const alreadyPublished = !old.draft && old.kind === body.kind && old.title === title && old.content === body.content
+                && old.summary === body.summary && JSON.stringify((JSON.parse(old.tags) as string[]).sort()) === JSON.stringify([...tags].sort());
+            if (!alreadyPublished) {
+                if (body.revision !== await noteRevision(old)) { set.status = 409; return; }
+                const ids = await prepareTagIds(db, uid, body.kind, tags);
+                const saved = await updateNote(raw, uid, old, {kind:body.kind,title,content:body.content,summary:body.summary,
+                    draft:0,top:old.top,created:old.created_at}, ids, old.draft ? 1 : old.listed);
+                if (!saved) { set.status = 409; return; }
+            }
+            const cache = PublicCache();
+            await cache.deletePrefix('feeds_');
+            await cache.delete('feed_'+old.id, false);
+            if (old.alias) await cache.delete('feed_'+old.alias, false);
+            return { id: old.id };
+        }, { body: t.Object({kind:articleKind,title:payload.title,content:payload.content,
+            summary:t.String({maxLength:5000}),tags:payload.tags,revision:t.String({pattern:'^[a-f0-9]{64}$'})}) })
     );
+}
+
+export function hasPrivateArticleReference(content: string) {
+    return /(?:^|[\s("'<])(?:https?:\/\/[^\s/]+)?\/(?:private-media|notes-backups|blog\/notes|notes)(?:[/?#\s)>]|$)/im.test(content)
+        || /(?:[('<]|:\s+)(?:blob:|attachment:|data:image\/)/i.test(content);
 }

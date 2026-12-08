@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { getCookie } from 'typescript-cookie';
 import { notesFetch, NotesRequestError } from './notes-api';
 
-type Backup = {id:string;filename:string;capturedAt:string;diary:number;memo:number;drafts:number;bytes:number};
+type Backup = {id:string;filename:string;capturedAt:string;diary:number;memo:number;drafts:number;articleDrafts?:number;bytes:number};
 type Settings = {available:boolean;paused:boolean;automatic:boolean};
-type Preview = {id:number;title:string;kind:'diary'|'memo';state:'same'|'conflict'|'missing'};
+type Preview = {id:number;title:string;kind:'diary'|'memo'|'article'|'essay';state:'same'|'conflict'|'missing'};
 type Records = {backups:Backup[];next:string|null};
 const base='/notes-backups';
 const timeFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'short',timeStyle:'medium'});
@@ -56,7 +56,7 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
         const result=await read<{state:string;backup?:Backup}>('/',{method:'POST'});
         if(result.state==='too-large'){setMessage('笔记超过单份备份容量，未生成文件。');return;}
         if(!result.backup)throw new Error('Backup is unavailable');
-        setMessage(`已备份 ${result.backup.diary+result.backup.memo} 条笔记。`);
+        setMessage(`已备份 ${result.backup.diary+result.backup.memo+(result.backup.articleDrafts??0)} 份笔记和稿件。`);
         const current=result.backup.id.slice(0,7);
         if(month===current)setRecords(await list());else setMonth(current);
     });
@@ -86,7 +86,7 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
         {open && <div ref={panel} tabIndex={-1} role="region" aria-label="云备份记录" className="notes-backup-panel">
             <h2>备份记录</h2>
             {settings ? settings.available ? <>
-                <p>备份仅包含已同步的笔记和云端草稿。本机修改请先同步。</p>
+                <p>备份包含已同步的笔记和未发布的文章草稿。本机稿请先同步。</p>
                 <button disabled={busy||settings.paused} onClick={()=>void create()}>立即云备份</button>
                 <label><input type="checkbox" checked={settings.automatic} disabled={busy||settings.paused}
                     onChange={e=>{const automatic=e.target.checked;void run(async()=>{
@@ -97,7 +97,7 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
                 {records?.backups.length===0 && <p>本月暂无备份。</p>}
                 <ul>{records?.backups.map(backup=><li key={backup.id}>
                     <strong>{timeFormat.format(new Date(backup.capturedAt))}</strong>
-                    <p>{backup.filename} · {Math.ceil(backup.bytes/1024)} KB · 日记 {backup.diary} · 备忘录 {backup.memo} · 其中草稿 {backup.drafts}</p>
+                    <p>{backup.filename} · {Math.ceil(backup.bytes/1024)} KB · 日记 {backup.diary} · 备忘录 {backup.memo} · 文章草稿 {backup.articleDrafts??0}</p>
                     <button disabled={busy} onClick={()=>void download(backup)}>下载 Excel</button>{' '}
                     <button disabled={busy} onClick={()=>void showPreview(backup)}>预览恢复</button>
                 </li>)}</ul>

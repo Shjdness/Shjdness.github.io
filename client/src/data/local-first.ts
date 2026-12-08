@@ -79,6 +79,19 @@ export async function setCached<T>(key: string, value: T, ownerId = currentAccou
   await storeRequest('cache', 'readwrite', store => store.put({ key: scopedKey, value, updatedAt: Date.now() }));
 }
 
+export async function setCachedIfEmpty<T>(key: string, value: T, ownerId:number) {
+  const scopedKey = scopedCacheKey(key,ownerId);
+  if (!scopedKey) throw new Error('Authenticated account required for private cache');
+  const previous=await storeRequest<CacheValue<T>|undefined>('cache','readwrite',store=>{
+    const read=store.get(scopedKey);
+    read.addEventListener('success',()=>{
+      if (read.result?.value==null) store.put({key:scopedKey,value,updatedAt:Date.now()});
+    });
+    return read;
+  });
+  return previous?.value==null;
+}
+
 export async function clearLegacyRssCaches() {
   const ownerId = currentAccountId();
   const scopedPrefix = ownerId ? accountStorageKey('life:rss:', ownerId) : '';

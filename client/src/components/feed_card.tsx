@@ -38,7 +38,7 @@ export function FeedCard({ id, title, avatar, draft, top, kind, summary, hashtag
 
     return (
         <div ref={cardRef} className={`feed-scroll-card relative w-full ${visible ? "is-visible" : ""}`}>
-            <Link href={draft === 1 ? `/blog/writing/${id}` : `/blog/feed/${id}`} target={draft === 1 ? undefined : "_blank"} className="glass-panel block w-full rounded-2xl bg-w my-2 p-6 duration-300 bg-button">
+            <Link href={draft === 1 ? `/blog/notes/article-drafts?id=${id}` : `/blog/feed/${id}`} target={draft === 1 ? undefined : "_blank"} className="glass-panel block w-full rounded-2xl bg-w my-2 p-6 duration-300 bg-button">
                 {avatar &&
                     <div className="flex flex-row items-center mb-2 rounded-xl overflow-clip">
                         <img src={avatar} alt=""

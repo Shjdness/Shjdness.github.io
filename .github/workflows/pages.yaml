@@ -47,7 +47,7 @@ jobs:
           if [ "$timeline_ready" != "1" ]; then echo 'Timeline pagination API not ready' >&2; exit 1; fi
           for attempt in $(seq 1 36); do
             status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 "$API_URL/notes-backups/settings" || true)"
-            if [ "$status" = "403" ] && curl --fail --silent --max-time 15 "$API_URL/notes-capabilities" | grep -Fq '"workspace":1'; then break; fi
+            if [ "$status" = "403" ] && curl --fail --silent --max-time 15 "$API_URL/notes-capabilities" | grep -Fq '"articleWorkspace":1'; then break; fi
             if [ "$attempt" = 36 ]; then echo 'Private notes API not ready' >&2; exit 1; fi
             sleep 10
           done
@@ -116,7 +116,7 @@ jobs:
       - name: Add single-page-app fallback
         run: |
           cp client/dist/index.html client/dist/404.html
-          for route in notes notes/diary notes/memo notes/draft; do
+          for route in notes notes/diary notes/memo notes/draft notes/article-drafts notes/published writing drafts; do
             mkdir -p "client/dist/blog/$route"
             cp client/dist/index.html "client/dist/blog/$route/index.html"
           done

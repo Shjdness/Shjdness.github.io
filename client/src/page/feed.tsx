@@ -23,6 +23,7 @@ type Feed = {
   title: string | null;
   content: string;
   uid: number;
+  draft: number | null;
   createdAt: Date;
   updatedAt: Date;
   hashtags: {
@@ -285,13 +286,13 @@ export function FeedPage({ id, TOC, clean }: { id: string, TOC: () => JSX.Elemen
                             <i className="ri-skip-up-line" />
                           </button>
                         )}
-                        <Link
+                        {profile?.id === feed.uid && <Link
                           aria-label={t("edit")}
-                          href={`/blog/writing/${feed.id}`}
+                          href={`/blog/notes/${feed.draft ? 'article-drafts' : 'published'}?id=${feed.id}`}
                           className="flex-1 flex flex-col items-end justify-center px-2 py bg-secondary bg-button rounded-full transition"
                         >
                           <i className="ri-edit-2-line dark:text-neutral-400" />
-                        </Link>
+                        </Link>}
                         <button
                           aria-label={t("delete.title")}
                           onClick={deleteFeed}

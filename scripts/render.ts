@@ -11,7 +11,7 @@ const secretAccessKey = env.S3_SECRET_ACCESS_KEY;
 const accessHost = env.S3_ACCESS_HOST || endpoint;
 const bucket = env.S3_BUCKET;
 const folder = env.S3_CACHE_FOLDER || 'cache/';
-const privateRoutes = new Set(['/blog/diary', '/blog/memos', '/blog/drafts', '/blog/writing']);
+const privateRoutes = new Set(['/blog/diary', '/blog/memos', '/blog/drafts', '/blog/writing', '/blog/notes']);
 const forcePathStyle = env.S3_FORCE_PATH_STYLE === "true";
 if (!baseUrl) {
     throw new Error('SEO_BASE_URL is not defined');

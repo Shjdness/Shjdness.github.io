@@ -15,7 +15,6 @@ import { TimelinePage } from './page/timeline'
 import { ClientConfigContext, ConfigWrapper, defaultClientConfig } from './state/config.tsx'
 import { Profile, ProfileContext } from './state/profile'
 import { headersWithAuth } from './utils/auth'
-import { tryInt } from './utils/int'
 import { Tips, TipsPage } from './components/tips.tsx'
 import { useTranslation } from 'react-i18next'
 import { HomePage } from './page/home.tsx'
@@ -25,7 +24,6 @@ import { accountIdFromToken } from './data/local-first'
 
 const GalleryPage = lazy(() => import('./page/gallery').then(module => ({ default: module.GalleryPage })))
 const FeedPage = lazy(() => import('./page/feed').then(module => ({ default: module.FeedPage })))
-const WritingPage = lazy(() => import('./page/writing').then(module => ({ default: module.WritingPage })))
 const NotesPage = lazy(() => import('./page/notes').then(module => ({ default: module.NotesPage })))
 const PrivateLifePage = lazy(() => import('./page/life.tsx').then(module => ({ default: module.PrivateLifePage })))
 
@@ -106,7 +104,7 @@ function App() {
 
             <RouteMe path="/blog"><BlogHomePage /></RouteMe>
             <RouteMe path="/blog/articles"><FeedsPage /></RouteMe>
-            <RouteMe path="/blog/drafts"><FeedsPage fixedType="draft" /></RouteMe>
+            <Route path="/blog/drafts"><Redirect to="/blog/notes/article-drafts" /></Route>
             <RouteMe path="/blog/timeline"><TimelinePage /></RouteMe>
             <Route path="/blog/diary"><Redirect to={/^#diary-[1-9]\d{0,14}$/.test(window.location.hash) ? '/blog/notes/diary?id=' + window.location.hash.slice(7) : '/blog/notes/diary'} /></Route>
             <Route path="/blog/memos"><Redirect to="/blog/notes/memo" /></Route>
@@ -114,13 +112,11 @@ function App() {
             <RouteMe path="/blog/notes/diary"><NotesPage view="diary" /></RouteMe>
             <RouteMe path="/blog/notes/memo"><NotesPage view="memo" /></RouteMe>
             <RouteMe path="/blog/notes/draft"><NotesPage view="draft" /></RouteMe>
+            <RouteMe path="/blog/notes/article-drafts"><NotesPage view="article-drafts" /></RouteMe>
+            <RouteMe path="/blog/notes/published"><NotesPage view="published" /></RouteMe>
             <RouteMe path="/blog/gallery"><GalleryPage /></RouteMe>
-            <RouteMe path="/blog/writing" paddingClassName='mx-4'>
-              <WritingPage />
-            </RouteMe>
-            <RouteMe path="/blog/writing/:id" paddingClassName='mx-4'>
-              {({ id }) => <WritingPage id={tryInt(0, id)} />}
-            </RouteMe>
+            <Route path="/blog/writing"><Redirect to="/blog/notes/article-drafts?id=new" /></Route>
+            <Route path="/blog/writing/:id">{({id}) => <Redirect to={/^[1-9][0-9]{0,14}$/.test(id) ? '/blog/notes?id='+id : '/blog/notes/article-drafts'} />}</Route>
             <RouteWithIndex path="/blog/feed/:id">
               {(params, TOC, clean) => <FeedPage id={params.id || ""} TOC={TOC} clean={clean} />}
             </RouteWithIndex>

@@ -43,7 +43,7 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
             "INSERT INTO feeds(id,uid,title,content,kind,draft) VALUES(10,1,'public','public fixture','article',0),(11,2,'other note','other secret','memo',0);",
             "INSERT INTO feeds(id,uid,alias,title,content,kind,draft,listed,created_at) VALUES(20,1,'old-alias','old diary','Legacy diary','diary',0,0,unixepoch('2025-01-01')),(21,1,NULL,NULL,'Private draft','memo',1,0,unixepoch('2025-01-01'));",
         ].join('\n'));
-        const env = { DB:raw, NOTES_BACKUPS:bucket, NOTES_BACKUP_KEY:'a1'.repeat(32), OWNER_GITHUB_ID:'41',
+        const env = { DB:raw, NOTES_BACKUPS:bucket, NOTES_BACKUP_KEY:'a1'.repeat(32), OWNER_GITHUB_ID:'41',S3_ACCESS_HOST:'https://example.invalid',
             JWT_SECRET:'test-only-notes-signing-secret-32-chars',RIN_GITHUB_CLIENT_ID:'fixture',RIN_GITHUB_CLIENT_SECRET:'fixture' } as unknown as Env;
         const db=drizzle(env.DB,{schema});
         const api=runRequestContext(env,db,()=>({ notes:NotesService(),backups:NotesBackupService() }));
@@ -66,7 +66,8 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         };
         expect((await request('/notes/')).status).toBe(403);
         expect((await request('/notes/20',b)).status).toBe(404);
-        expect((await request('/notes/10',a)).status).toBe(404);
+        expect((await json('/notes/10',a)).kind).toBe('article');
+        expect((await request('/notes/10',b)).status).toBe(404);
         expect((await json('/notes/?view=diary')).notes.map((row:any)=>row.id)).toEqual([20]);
         expect((await json('/notes/?view=draft')).notes.map((row:any)=>row.id)).toEqual([21]);
         const newNote={title:'=1+1',kind:'memo',content:longBody,draft:false,pinned:true,tags:['合成标签'],
@@ -126,5 +127,36 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         const before=(await bucket.list({prefix:'notes-backup/v1/1/files/'})).objects.length;
         await runScheduledNoteBackup(env,tick+86400_000);
         expect((await bucket.list({prefix:'notes-backup/v1/1/files/'})).objects).toHaveLength(before);
+
+        const article = {kind:'article',title:'合成文章草稿',content:'尚未公开的合成正文',summary:'合成摘要',tags:['写作'],draft:true,pinned:false};
+        const articleAttempt={...article,clientKey:'notes-workspace-fixture-article'};
+        expect((await request('/notes/',a,{...articleAttempt,draft:false})).status).toBe(400);
+        const draft=await json('/notes/',a,articleAttempt);
+        expect(await json('/notes/',a,articleAttempt)).toEqual(draft);
+        expect((await json('/notes/?view=article-drafts')).notes.map((note:any)=>note.id)).toEqual([draft.insertedId]);
+        expect((await json('/notes/?view=draft')).notes.map((note:any)=>note.id)).toEqual([21]);
+        const remote = await json('/notes/'+draft.insertedId);
+        const publishBody = {kind:article.kind,title:article.title,content:article.content,tags:article.tags,summary:article.summary,revision:remote.revision};
+        const publishPath = '/notes/'+draft.insertedId+'/publish';
+        expect((await request(publishPath,b,publishBody)).status).toBe(404);
+        expect((await request(publishPath,a,{...publishBody,content:'[私密笔记](/blog/notes?id=20)'})).status).toBe(400);
+        expect((await request('/notes/20/publish',a,publishBody)).status).toBe(404);
+        expect((await request('/notes/'+draft.insertedId,a,{...article,draft:false,revision:remote.revision})).status).toBe(409);
+        expect((await request('/notes/'+draft.insertedId,a,{...article,kind:'memo',draft:false,revision:remote.revision})).status).toBe(409);
+        const archive=(await json('/notes-backups/',a,undefined,'POST')).backup;
+        expect(archive.articleDrafts).toBe(1);
+        const archiveSheet=unzipSync(new Uint8Array(await (await request('/notes-backups/'+archive.id+'/download',a)).arrayBuffer()));
+        expect(strFromU8(archiveSheet['xl/worksheets/sheet6.xml'])).toContain(article.content);
+        expect(strFromU8(archiveSheet['xl/worksheets/sheet6.xml'])).not.toContain('public fixture');
+        expect(await json(publishPath,a,publishBody)).toEqual({id:draft.insertedId});
+        expect(await json(publishPath,a,publishBody)).toEqual({id:draft.insertedId});
+        expect((await request(publishPath,a,{...publishBody,content:'不同正文'})).status).toBe(409);
+        const published = await json('/notes/'+draft.insertedId);
+        expect((await request('/notes/'+draft.insertedId,a,{...article,revision:published.revision})).status).toBe(409);
+        const restoredArticle=await json('/notes-backups/'+archive.id+'/restore',a,{ids:[draft.insertedId],copyConflicts:true});
+        expect(restoredArticle.copies).toHaveLength(1);
+        expect(await raw.prepare('SELECT draft,listed,content FROM feeds WHERE id=?').bind(restoredArticle.copies[0].id).first())
+            .toEqual({draft:1,listed:0,content:article.content});
+        expect(await raw.prepare('SELECT draft,listed FROM feeds WHERE id=?').bind(draft.insertedId).first()).toEqual({draft:0,listed:1});
     } finally { await mf.dispose(); }
 },30_000);
