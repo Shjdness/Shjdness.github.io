@@ -48,7 +48,7 @@ jobs:
           for attempt in $(seq 1 36); do
             status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 "$API_URL/notes-backups/settings" || true)"
             capabilities="$(curl --fail --silent --max-time 15 "$API_URL/notes-capabilities" || true)"
-            if [ "$status" = "403" ] && echo "$capabilities" | grep -Fq '"articleWorkspace":1' && echo "$capabilities" | grep -Fq '"collections":1'; then break; fi
+            if [ "$status" = "403" ] && echo "$capabilities" | grep -Fq '"articleWorkspace":1' && echo "$capabilities" | grep -Fq '"collections":1' && echo "$capabilities" | grep -Fq '"saveCompatibility":1'; then break; fi
             if [ "$attempt" = 36 ]; then echo 'Private notes API not ready' >&2; exit 1; fi
             sleep 10
           done

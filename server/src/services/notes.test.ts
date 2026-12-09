@@ -71,6 +71,22 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         expect((await request('/notes/10',b)).status).toBe(404);
         expect((await json('/notes/?view=diary')).notes.map((row:any)=>row.id)).toEqual([20]);
         expect((await json('/notes/?view=draft')).notes.map((row:any)=>row.id)).toEqual([21]);
+        const { id:shadowId, ...openEditorPayload }=await json('/notes/20');
+        const oldEditorSave={...openEditorPayload,updatedAt:1,id:11,content:'Legacy diary after editing'};
+        expect(await json('/notes/'+shadowId,a,oldEditorSave)).toEqual({saved:true});
+        const diary=await json('/notes/'+shadowId);
+        expect(diary).toMatchObject({id:20,content:'Legacy diary after editing',day:'2025-01-01'});
+        expect(diary.updatedAt).not.toBe(1);
+        expect((await json('/notes/11',b)).content).toBe('other secret');
+        const denied=await request('/notes/'+shadowId,a,{...diary,listed:1});
+        expect(denied.status).toBe(422);
+        expect(await denied.json()).toEqual({error:'format'});
+        const badDay=await request('/notes/'+shadowId,a,{...diary,day:'2026-02-30'});
+        expect(badDay.status).toBe(400);
+        expect(await badDay.json()).toEqual({error:'day'});
+        const longTitle=await request('/notes/'+shadowId,a,{...diary,title:'x'.repeat(501)});
+        expect(longTitle.status).toBe(422);
+        expect(await longTitle.json()).toEqual({error:'title'});
         const newNote={title:'=1+1',kind:'memo',content:longBody,draft:false,pinned:true,tags:['合成标签'],
             day:'2026-12-08',clientKey:'notes-fixture-idempotent-id'};
         const created=await json('/notes/',a,newNote);

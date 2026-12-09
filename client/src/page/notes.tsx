@@ -9,6 +9,7 @@ import { writingAccountId } from '../utils/writing-access';
 import { Cache } from '../utils/cache';
 import { BackupControls } from './notes-backup';
 import { notesError, notesRequest, NotesRequestError } from './notes-api';
+import { noteWriteFields,prepareNoteCreate,type Kind,type NoteCreateAttempt,type NoteForm } from './notes-form';
 import { client } from '../main';
 import { headersWithAuth } from '../utils/auth';
 import { collectionName,collectionPrefix,collections,followupTag,WorkspaceCollections } from './note-collections';
@@ -16,13 +17,11 @@ import { currentWindow,icPlanBody,milestones,nextAction,planBody,planCollection,
 import { readLifeTodos,type LifeTodo } from '../features/life/model';
 import '../styles/notes.css';
 
-export type Kind = 'diary' | 'memo' | 'article' | 'essay';
 export type NotesView = 'all' | 'diary' | 'memo' | 'draft' | 'article-drafts' | 'published';
 const isArticle = (kind:Kind) => kind === 'article' || kind === 'essay';
 type NoteSummary = { id:number; kind:Kind; title:string; excerpt:string; day:string; updatedAt:number; pinned:boolean; tags:string[] };
-type NoteForm = { kind:Kind; title:string; content:string; day:string; draft:boolean; pinned:boolean; tags:string[]; summary?:string };
-type Detail = NoteForm & { id:number; revision:string };
-type Local = { form:NoteForm; tagsInput:string; revision?:string; attempt?:{ key:string; form:NoteForm } };
+type Detail = NoteForm & { id:number; updatedAt:number; revision:string };
+type Local = { form:NoteForm; tagsInput:string; revision?:string; attempt?:NoteCreateAttempt };
 type LegacyWriting = { source:string; form:NoteForm };
 type Result = { notes:NoteSummary[]; next:string|null };
 const views: Record<NotesView, string> = { all:'全部笔记', diary:'日记', memo:'备忘录', draft:'笔记草稿', 'article-drafts':'文章草稿', published:'已发布文章' };
@@ -309,13 +308,13 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
     };
     const editCloud = () => {
         if(!cloud)return;
-        const { id:unused, revision, ...form } = cloud;
-        localRef.current={form,revision,tagsInput:form.tags.join('，')};
+        const form=noteWriteFields(cloud);
+        localRef.current={form,revision:cloud.revision,tagsInput:form.tags.join('，')};
         setLocal(localRef.current);setEditing(true);
     };
     const formForSave = ():NoteForm|undefined => {
         if (!local) return;
-        const form:NoteForm = {...local.form,tags:local.tagsInput.split(/[，,\n]/).map(tag=>tag.trim()).filter(Boolean)};
+        const form = noteWriteFields({...local.form,tags:local.tagsInput.split(/[，,\n]/).map(tag=>tag.trim()).filter(Boolean)});
         if (!form.content.trim()) {setStatus('请输入正文。');return;}
         if (form.tags.includes(collectionPrefix+planCollection)) {
             const window=readWindow(form.summary);
@@ -333,10 +332,12 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
         const form = formForSave();
         if (!form || (cloud && isArticle(cloud.kind) && !cloud.draft)) return;
         setBusy(true);setStatus('正在同步…');
+        let attempt:NoteCreateAttempt|undefined;
         try {
             if (id==='new') {
-                const attempt = local.attempt ?? {key:'notes-'+crypto.randomUUID(),form};
+                attempt=prepareNoteCreate(form,local.attempt);
                 await write({...local,attempt});
+                if(!isActive())return;
                 const result = await notesRequest<{insertedId:number}>(token,'/',{method:'POST',body:JSON.stringify({...attempt.form,clientKey:attempt.key})});
                 if (getCookie('token')!==token || !loaded.current) return;
                 if (JSON.stringify(attempt.form)!==JSON.stringify(form)) {
@@ -357,6 +358,10 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
             }
         } catch (error) {
             if (!isActive()) return;
+            if(attempt && error instanceof NotesRequestError && [400,413,422].includes(error.status)) {
+                await write({...local,attempt:{...attempt,rejected:true}}).catch(()=>undefined);
+                if(!isActive())return;
+            }
             if (error instanceof NotesRequestError && error.status===409 && id!=='new') {
                 const latest = await fetchNote().catch(()=>undefined);
                 if (isActive()) {
@@ -666,6 +671,7 @@ function NoteMarkdown({content}:{content:string}) {
 
 async function legacyWriting(owner:number,id:number|undefined,kind:Kind,base:NoteForm):Promise<LegacyWriting|undefined> {
     try {
+        const original=noteWriteFields(base);
         const slots = id===undefined&&isArticle(kind) ? ['new-public', undefined] as const : [id];
         for (const slot of slots) {
             const cache=Cache.forAccount(owner,slot);
@@ -677,8 +683,8 @@ async function legacyWriting(owner:number,id:number|undefined,kind:Kind,base:Not
             const tags=cache.get('tags')?.split('#').map(value=>value.trim()).filter(Boolean) ?? base.tags;
             if (content===null && title===base.title && summary===base.summary && tags===base.tags) continue;
             const actual=isArticle(kind)&&(previous==='essay'||previous==='article') ? previous : kind;
-            const form={...base,kind:actual,title,summary,content:content??base.content,tags};
-            if (JSON.stringify(form)===JSON.stringify(base)) continue;
+            const form={...original,kind:actual,title,summary,content:content??base.content,tags};
+            if (JSON.stringify(form)===JSON.stringify(original)) continue;
             const source=String(slot??'new');
             if (!(await getCached<boolean>(importedKey(owner,source),owner).catch(()=>null))?.value) return {source,form};
         }

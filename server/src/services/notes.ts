@@ -35,6 +35,8 @@ const payload = {
     summary: t.Optional(t.String({maxLength:5000})),
     tags: t.Array(t.String({ maxLength: 64 }), { maxItems: 20 }),
 };
+const validationFields = new Set([...Object.keys(payload),'revision','clientKey']);
+const legacyDetailFields = {id:t.Optional(t.Integer({minimum:1})),updatedAt:t.Optional(t.Integer())};
 
 export function shanghaiDay(value: number) {
     return new Date(value + 8 * 3600_000).toISOString().slice(0, 10);
@@ -98,7 +100,16 @@ async function invalidatePublicNote(id:number, alias:string|null) {
 export function NotesService() {
     const db = getDB();
     const raw = getEnv().DB;
-    return new Elysia({ aot: false }).use(setup()).group('/notes', group => group
+    return new Elysia({ aot: false }).use(setup())
+    .onError(({code,error,set})=>{
+        if(code==='VALIDATION') {
+            const field=error.all[0]?.path.split('/')[1];
+            set.status=422;
+            return {error:field&&validationFields.has(field)?field:'format'};
+        }
+        if(code==='PARSE') {set.status=400;return {error:'format'};}
+    })
+    .group('/notes', group => group
         .get('/', async ({ uid, writer, query, set }) => {
             if (!uid || !writer) { set.status = 403; return; }
             const view = query.view ?? 'all';
@@ -154,9 +165,11 @@ export function NotesService() {
             if (!uid || !writer) { set.status = 403; return; }
             const tags = normalizeTagNames(body.tags);
             const created = body.day ? dayStart(body.day) : undefined;
-            if (!tags || (body.day && created === undefined) || !body.content.trim()) { set.status = 400; return; }
+            if (!tags || (body.day && created === undefined) || !body.content.trim()) {
+                set.status = 400; return {error:!tags?'tags':!body.content.trim()?'content':'day'};
+            }
             const article = isArticleKind(body.kind);
-            if (article && !body.draft) { set.status = 400; return; }
+            if (article && !body.draft) { set.status = 400; return {error:'draft'}; }
             const title = body.title.trim() || (article ? '未命名草稿' : '未命名笔记');
             const operation = { ownerId: uid, clientKey: body.clientKey,
                 requestHash: await postRequestHash({ ...body, tags, title, scope:'private-notes-v1' }) };
@@ -178,7 +191,9 @@ export function NotesService() {
             if (!uid || !writer) { set.status = 403; return; }
             const tags = normalizeTagNames(body.tags);
             const created = body.day ? dayStart(body.day) : undefined;
-            if (!tags || (body.day && created === undefined) || !body.content.trim()) { set.status = 400; return; }
+            if (!tags || (body.day && created === undefined) || !body.content.trim()) {
+                set.status = 400; return {error:!tags?'tags':!body.content.trim()?'content':'day'};
+            }
             const old = positiveId.test(params.id) && await readNote(raw, uid, Number(params.id));
             if (!old) { set.status = 404; return; }
             if (body.revision !== await noteRevision(old)) { set.status = 409; return; }
@@ -192,7 +207,9 @@ export function NotesService() {
             }, ids);
             if (!saved) { set.status = 409; return; }
             return { saved: true };
-        }, { body: t.Object({ ...payload, revision: t.String({pattern:'^[0-9a-f]{64}$'}) }) })
+        // Previously the existing-note editor spread read-only metadata back into this request.
+        // The URL and revision still control the update. Ignore the known legacy fields.
+        }, { body: t.Object({ ...payload, ...legacyDetailFields, revision: t.String({pattern:'^[0-9a-f]{64}$'}) }) })
         .delete('/:id', async ({uid,writer,params,body,set}) => {
             if (!uid || !writer) { set.status = 403; return; }
             const old = positiveId.test(params.id) && await readNote(raw, uid, Number(params.id));
