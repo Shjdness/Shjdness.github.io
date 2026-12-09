@@ -15,7 +15,7 @@ const owner:Profile={id:1,name:'owner',avatar:'',role:'owner',canWrite:true,perm
 const trusted:Profile={...owner,id:2,role:'trusted',permission:false};
 const member:Profile={...owner,id:3,role:'member',permission:false,canWrite:false};
 const render=(profile?:Profile)=>renderToStaticMarkup(React.createElement(ProfileContext.Provider,{value:profile},
-    React.createElement(NotesPage,{view:'article-drafts'})));
+    React.createElement(NotesPage,{view:'articles'})));
 
 afterEach(()=>{cookies.token=undefined;vi.unstubAllGlobals();});
 
@@ -25,8 +25,9 @@ it('renders the shared workspace for the matching writer and cloud backup only f
     for(const profile of [owner,trusted]) {
         cookies.token=tokenFor(profile.id);
         const html=render(profile);
-        expect(html).toContain('文章草稿');
-        expect(html).toContain('已发布文章');
+        expect(html).toContain('写文章');
+        expect(html).toContain('value="unpublished"');
+        expect(html).toContain('value="published"');
         expect(html.includes('云备份')).toBe(profile.role==='owner');
     }
 });

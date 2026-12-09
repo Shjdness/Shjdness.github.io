@@ -102,20 +102,21 @@ function App() {
 
             <Route path="/blog"><ArticleRedirect view="latest" /></Route>
             <RouteMe path="/blog/articles"><FeedsPage /></RouteMe>
-            <Route path="/blog/drafts"><Redirect to="/blog/notes/article-drafts" /></Route>
+            <Route path="/blog/drafts"><LegacyNotesRoute articles status="unpublished" /></Route>
             <Route path="/blog/timeline"><ArticleRedirect view="archive" /></Route>
             <Route path="/blog/diary"><Redirect to={/^#diary-[1-9]\d{0,14}$/.test(window.location.hash) ? '/blog/notes/diary?id=' + window.location.hash.slice(7) : '/blog/notes/diary'} /></Route>
             <Route path="/blog/memos"><Redirect to="/blog/notes/memo" /></Route>
             <RouteMe path="/blog/notes"><NotesPage /></RouteMe>
             <RouteMe path="/blog/notes/diary"><NotesPage view="diary" /></RouteMe>
             <RouteMe path="/blog/notes/memo"><NotesPage view="memo" /></RouteMe>
-            <RouteMe path="/blog/notes/draft"><NotesPage view="draft" /></RouteMe>
-            <RouteMe path="/blog/notes/article-drafts"><NotesPage view="article-drafts" /></RouteMe>
-            <RouteMe path="/blog/notes/published"><NotesPage view="published" /></RouteMe>
+            <RouteMe path="/blog/notes/articles"><NotesPage view="articles" /></RouteMe>
+            <Route path="/blog/notes/draft"><LegacyNotesRoute /></Route>
+            <Route path="/blog/notes/article-drafts"><LegacyNotesRoute articles status="unpublished" /></Route>
+            <Route path="/blog/notes/published"><LegacyNotesRoute articles status="published" /></Route>
             <Route path="/blog/gallery"><ArticleRedirect view="gallery" /></Route>
             <Route path="/blog/tag/:name">{({name})=><ArticleRedirect view="archive" tag={name} />}</Route>
-            <Route path="/blog/writing"><Redirect to="/blog/notes/article-drafts?id=new" /></Route>
-            <Route path="/blog/writing/:id">{({id}) => <Redirect to={/^[1-9][0-9]{0,14}$/.test(id) ? '/blog/notes?id='+id : '/blog/notes/article-drafts'} />}</Route>
+            <Route path="/blog/writing"><Redirect to="/blog/notes/articles?id=new" /></Route>
+            <Route path="/blog/writing/:id">{({id}) => <Redirect to={/^[1-9][0-9]{0,14}$/.test(id) ? '/blog/notes/articles?id='+id : '/blog/notes/articles'} />}</Route>
             <RouteWithIndex path="/blog/feed/:id">
               {(params, TOC, clean) => <FeedPage id={params.id || ""} TOC={TOC} clean={clean} />}
             </RouteWithIndex>
@@ -226,6 +227,13 @@ function RouteWithIndex({ path, children }:
 }
 
 export default App
+
+function LegacyNotesRoute({articles=false,status}:{articles?:boolean;status?:'published'|'unpublished'}) {
+  const query=new URLSearchParams(useSearch());
+  if(status)query.set('status',status);
+  const path=articles?'/blog/notes/articles':'/blog/notes';
+  return <Redirect to={path+(query.size?'?'+query:'')} />;
+}
 
 function LegacyLifeCalendar() {
   const query=new URLSearchParams(useSearch());

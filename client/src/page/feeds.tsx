@@ -18,7 +18,7 @@ const byNumber=(value:string|null,fallback:number,max:number)=>{
 export function FeedsPage() {
     const search=useSearch();
     const query=new URLSearchParams(search);
-    if (query.get('type')==='draft') return <Redirect to="/blog/notes/article-drafts" />;
+    if (query.get('type')==='draft') return <Redirect to="/blog/notes/articles?status=unpublished" />;
     return <ArticleLibrary search={search} />;
 }
 

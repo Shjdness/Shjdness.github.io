@@ -7,7 +7,7 @@ export function FeedCard({id,title,avatar,draft,summary,hashtags,createdAt,onTag
 }) {
     const date=new Date(createdAt);
     return <article className="article-row">
-        <Link href={draft===1?`/blog/notes/article-drafts?id=${id}`:`/blog/feed/${id}`} className="article-row-link">
+        <Link href={draft===1?`/blog/notes/articles?status=unpublished&id=${id}`:`/blog/feed/${id}`} className="article-row-link">
             <div>
                 <h3>{title||'未命名文章'}</h3>
                 <time dateTime={date.toISOString()}>{date.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'})}</time>

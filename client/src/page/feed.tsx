@@ -278,7 +278,7 @@ export function FeedPage({ id, TOC, clean }: { id: string, TOC: () => JSX.Elemen
                           <button type="button" onClick={topFeed}>{top>0?'取消置顶':'置顶文章'}</button>
                         )}
                         {profile?.id === feed.uid && <Link
-                          href={`/blog/notes/${feed.draft ? 'article-drafts' : 'published'}?id=${feed.id}`}
+                          href={`/blog/notes/articles?status=${feed.draft?'unpublished':'published'}&id=${feed.id}`}
                         >
                           编辑文章
                         </Link>}

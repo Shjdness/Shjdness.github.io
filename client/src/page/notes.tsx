@@ -8,7 +8,7 @@ import { ProfileContext } from '../state/profile';
 import { writingAccountId } from '../utils/writing-access';
 import { Cache } from '../utils/cache';
 import { BackupControls } from './notes-backup';
-import { notesError, notesRequest, NotesRequestError } from './notes-api';
+import { notesError, notesReadError, notesRequest, NotesRequestError, readNotesList } from './notes-api';
 import { noteWriteFields,prepareNoteCreate,type Kind,type NoteCreateAttempt,type NoteForm } from './notes-form';
 import { client } from '../main';
 import { headersWithAuth } from '../utils/auth';
@@ -17,21 +17,22 @@ import { currentWindow,icPlanBody,milestones,nextAction,planBody,planCollection,
 import { readLifeTodos,type LifeTodo } from '../features/life/model';
 import '../styles/notes.css';
 
-export type NotesView = 'all' | 'diary' | 'memo' | 'draft' | 'article-drafts' | 'published';
+export type NotesView = 'all' | 'diary' | 'memo' | 'articles';
 const isArticle = (kind:Kind) => kind === 'article' || kind === 'essay';
-type NoteSummary = { id:number; kind:Kind; title:string; excerpt:string; day:string; updatedAt:number; pinned:boolean; tags:string[] };
+type NoteSummary = { id:number; kind:Kind; title:string; excerpt:string; day:string; updatedAt:number; pinned:boolean; tags:string[];draft?:boolean };
 type Detail = NoteForm & { id:number; updatedAt:number; revision:string };
 type Local = { form:NoteForm; tagsInput:string; revision?:string; attempt?:NoteCreateAttempt };
 type LegacyWriting = { source:string; form:NoteForm };
 type Result = { notes:NoteSummary[]; next:string|null };
-const views: Record<NotesView, string> = { all:'全部笔记', diary:'日记', memo:'备忘录', draft:'笔记草稿', 'article-drafts':'文章草稿', published:'已发布文章' };
+const views: Record<NotesView, string> = { all:'全部笔记', diary:'日记', memo:'备忘录', articles:'文章' };
 export const noteKindLabels: Record<Kind,string> = {diary:'日记',memo:'备忘录',article:'文章',essay:'随笔'};
 const base = '/blog/notes';
 const legacyKey = (id:string) => `blog-note-draft:v1:${id}`;
 const draftKey = (owner:number, id:string) => accountStorageKey(legacyKey(id),owner);
 const deletedKey = (owner:number, id:number) => accountStorageKey('blog-note-deleted:'+id,owner);
 const importedKey = (owner:number, id:string) => accountStorageKey(`blog-old-writing-imported:${id}`,owner);
-const targetView = (form:NoteForm):NotesView => isArticle(form.kind) ? 'article-drafts' : form.draft ? 'draft' : form.kind as 'diary'|'memo';
+const targetView = (form:NoteForm):NotesView => isArticle(form.kind) ? 'articles' : form.kind as 'diary'|'memo';
+const validMonth=/^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])$/;
 
 export function NotesPage({ view = 'all', isPlans=false }:{ view?: NotesView;isPlans?:boolean }) {
     const profile = useContext(ProfileContext);
@@ -52,88 +53,123 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
     const active = selected === 'new' || (selected && /^[1-9][0-9]{0,14}$/.test(selected)) ? selected : null;
     const [terms, setTerms] = useState('');
     const [search, setSearch] = useState('');
-    const [day, setDay] = useState('');
+    const month=validMonth.test(query.get('month')??'')?query.get('month')!:'';
+    const articleView=view==='articles';
+    const articleStatus=articleView&&(query.get('status')==='published'||query.get('status')==='unpublished')?query.get('status')!:'';
     const [tag, setTag] = useState('');
     const [result, setResult] = useState<Result>();
     const [error, setError] = useState('');
+    const [cachedList,setCachedList]=useState(false);
+    const [loading,setLoading]=useState(true);
+    const [pageError,setPageError]=useState(false);
     const [refresh, setRefresh] = useState(0);
     const [more, setMore] = useState(false);
     const [notice,setNotice] = useState('');
     const [focused,setFocused] = useState(false);
-    const [localNew,setLocalNew] = useState<Record<string,string>>({});
+    const [localNew,setLocalNew] = useState<{label:string;href:string}[]>([]);
     const generation = useRef(0);
+    const listRequest=useRef('');
+    const listController=useRef<AbortController>();
     const list = useRef<HTMLElement>(null);
     const scroll = useRef(0);
     const path = isPlans?'/life/plans':view === 'all' ? base : `${base}/${view}`;
-    const workspaceQuery = {...(!isPlans&&group?{collection:group}:{}),...(related?{related}:{}),...(period?{period}:{})};
+    const workspaceQuery = {...(!isPlans&&group?{collection:group}:{}),...(related?{related}:{}),...(period?{period}:{}),
+        ...(month?{month}:{}),...(articleStatus?{status:articleStatus}:{})};
     const workspaceLink=(id?:string)=>path+((id||Object.keys(workspaceQuery).length)?'?'+new URLSearchParams({...workspaceQuery,...(id?{id}:{})}):'');
     const effectiveTag=related?followupTag(related):period?planTags[period]:tag;
-    const params = new URLSearchParams({ view, ...(search ? {q:search} : {}), ...(view==='diary' && day ? {day} : {}),
-        ...(effectiveTag ? {tag:effectiveTag} : {}), ...(group?{group:collectionPrefix+group}:{}) });
+    const filters={...(search?{q:search}:{}),...(month?{month}:{}),...(effectiveTag?{tag:effectiveTag}:{}),...(group?{group:collectionPrefix+group}:{})};
+    const params = new URLSearchParams({view,...filters,...(articleView?articleStatus?{articleStatus}:{}:{includeDrafts:'1'})});
     const requestPath = '/?' + params.toString();
+    const legacyView=articleView?(articleStatus==='published'?'published':articleStatus==='unpublished'?'article-drafts':null):view;
+    const legacyPath=legacyView&&!month?'/?'+new URLSearchParams({view:legacyView,...filters}):null;
+    const cacheKey=accountStorageKey('blog-note-list:'+requestPath,owner);
     useEffect(() => {
         const controller = new AbortController();
         const current = ++generation.current;
-        setResult(undefined); setError(''); setMore(false);
-        notesRequest<Result>(token, requestPath, {signal:controller.signal})
-            .then(data => {
-                if (controller.signal.aborted || current !== generation.current) return;
-                setResult(data);
-                if (!search && !day) void setCached(accountStorageKey('blog-note-list:'+requestPath,owner),data,owner).catch(()=>undefined);
-            })
-            .catch(async (failure) => {
-                const cached = !search&&!day ? await getCached<Result>(accountStorageKey('blog-note-list:'+requestPath,owner),owner).catch(()=>null)
-                    ?? (!effectiveTag&&!group ? await getCached<Result>(accountStorageKey('blog-note-list:'+view,owner),owner).catch(()=>null):null) : null;
-                const available=cached?await Promise.all(cached.value.notes.map(async note=>
-                    (await getCached<boolean>(deletedKey(owner,note.id),owner).catch(()=>null))?.value?null:note)):null;
-                if (controller.signal.aborted || current !== generation.current) return;
-                if (cached&&available) setResult({notes:available.filter((note):note is NoteSummary=>note!==null),next:null});
-                setError(notesError(failure)+(cached?' 正在显示本机列表。':''));
-            });
+        listController.current=controller;
+        if(listRequest.current!==requestPath){listRequest.current=requestPath;setResult(undefined);setCachedList(false);}
+        setError('');setPageError(false);setMore(false);setLoading(true);
+        const live=()=>!controller.signal.aborted&&current===generation.current&&getCookie('token')===token;
+        let remoteLoaded=false;
+        const localList=async()=>{
+            const read=(key:string)=>getCached<Result>(key,owner).catch(()=>null);
+            const snapshot=await read(cacheKey)??(legacyPath&&!search?await read(accountStorageKey('blog-note-list:'+legacyPath,owner)):null)
+                ??(!month&&!search&&!effectiveTag&&!group&&legacyView?await read(accountStorageKey('blog-note-list:'+legacyView,owner)):null);
+            if(!snapshot||!Array.isArray(snapshot.value?.notes)||!live())return;
+            const visible=await Promise.all(snapshot.value.notes.map(async note=>(await getCached<boolean>(deletedKey(owner,note.id),owner).catch(()=>null))?.value?null:note));
+            if(!live()||remoteLoaded)return;
+            setResult(currentResult=>currentResult??{notes:visible.filter((note):note is NoteSummary=>note!==null),next:null});
+            setCachedList(true);
+        };
+        const local=localList();
+        void readNotesList<Result>(token,requestPath,controller.signal).then(data=>{
+            if(!live())return;
+            remoteLoaded=true;setResult(data);setCachedList(false);
+            if(!search)void setCached(cacheKey,data,owner).catch(()=>undefined);
+        }).catch(async failure=>{
+            await local;
+            if(live())setError(notesReadError(failure));
+        }).finally(()=>{if(live())setLoading(false);});
         return () => controller.abort();
-    },[owner,token, requestPath, refresh,view,search,day,tag]);
+    },[owner,token,requestPath,cacheKey,legacyPath,legacyView,refresh,search,month,effectiveTag,group]);
     const next = async () => {
-        if (!result?.next || more) return;
+        if (!result?.next || more || loading || cachedList) return;
         const current = generation.current;
-        setMore(true); setError('');
+        const signal=listController.current?.signal;
+        setMore(true); setPageError(false);
         try {
-            const page = await notesRequest<Result>(token, requestPath + '&after=' + encodeURIComponent(result.next));
-            if (current === generation.current) setResult({notes:[...result.notes,...page.notes.filter(note => !result.notes.some(old => old.id === note.id))],next:page.next});
-        } catch { if (current === generation.current) setError('下一页读取失败，可重试。'); }
+            const page = await readNotesList<Result>(token, requestPath + '&after=' + encodeURIComponent(result.next),signal);
+            if (!signal?.aborted&&current===generation.current&&getCookie('token')===token) setResult({notes:[...result.notes,...page.notes.filter(note => !result.notes.some(old => old.id === note.id))],next:page.next});
+        } catch { if (!signal?.aborted&&current===generation.current) setPageError(true); }
         finally { if (current === generation.current) setMore(false); }
     };
     const returnToList = () => {setFocused(false);navigate(workspaceLink());};
-    const articleView=view==='article-drafts'||view==='published';
-    const newKind:Kind = !group&&(query.get('kind')==='diary'||view==='diary') ? 'diary'
-        : query.get('kind')==='article'||articleView ? 'article' : 'memo';
-    const openNew = (kind:Kind) => navigate(`${base}/${kind==='article'?'article-drafts':kind}?id=new`);
+    const newKind:Kind = articleView?'article':!group&&(query.get('kind')==='diary'||view==='diary')?'diary':'memo';
+    const openNew = (kind:Kind) => navigate(`${base}/${isArticle(kind)?'articles':kind}?id=new`);
     const groupedNew=group||related ? (isPlans?'plan:'+String(period??'month')+(icTemplate?':ic':''):'group:'+String(group)+':'+String(related??'')) : undefined;
-    const openTemplate=(name:string)=>navigate(base+'/memo?'+new URLSearchParams({collection:name,id:'new'}));
     const navItem=(item:NotesView)=><Link key={item} href={item==='all'?base:`${base}/${item}`} aria-current={!group&&view===item?'page':undefined}>{views[item]}</Link>;
-    const currentGroupNew=()=>navigate(view==='published'?base+'/article-drafts?'+new URLSearchParams({collection:group??'',id:'new'}):workspaceLink('new'));
+    const currentGroupNew=()=>navigate(workspaceLink('new'));
+    const changeFilter=(key:'month'|'status',value:string)=>{
+        const nextParams=new URLSearchParams(query);nextParams.delete('id');
+        if(value)nextParams.set(key,value);else nextParams.delete(key);
+        navigate(path+(nextParams.size?'?'+nextParams:''));
+    };
     useEffect(()=>{if(!active&&list.current)list.current.scrollTop=scroll.current;},[active]);
     useEffect(()=>{
         let live=true;
-        void Promise.all((['diary','memo','article'] as const).map(async kind=>{
-            const draft=(await getCached<Local|null>(draftKey(owner,kind),owner).catch(()=>null))?.value;
-            const old=(await legacyWriting(owner,undefined,kind,initialForm(kind,isArticle(kind))))?.form;
-            return [kind,draft?.form.title||old?.title||((draft?.form.content||old?.content)?'未命名稿件':'')] as const;
-        })).then(entries=>{if(live)setLocalNew(Object.fromEntries(entries));});
+        type ResumeChoice={key:string;href:string;kind?:Kind};
+        const groupDraft=(name:string,source?:string):ResumeChoice=>({key:`group:${name}:${source??''}`,
+            href:base+'/memo?'+new URLSearchParams({collection:name,...(source?{related:source}:{}),id:'new'})});
+        const choices:ResumeChoice[]=isPlans?[
+            {key:'plan:month',href:'/life/plans?period=month&id=new',period:'month'},
+            {key:'plan:month:ic',href:'/life/plans?period=month&id=new&template=ic',period:'month'},
+            {key:'plan:quarter',href:'/life/plans?period=quarter&id=new',period:'quarter'},
+        ].filter(item=>!period||item.period===period):group&&view==='memo'?[groupDraft(group,related)]:([
+            ...(['diary','memo','article'] as const).filter(kind=>view==='all'||view===(kind==='article'?'articles':kind))
+                .map(kind=>({key:kind,href:`${base}/${kind==='article'?'articles':kind}?id=new`,kind})),
+            ...(view==='all'||view==='memo'?Object.keys(collections).map(name=>groupDraft(name)):[]),
+        ]);
+        void Promise.all(choices.map(async item=>{
+            const draft=(await getCached<Local|null>(draftKey(owner,item.key),owner).catch(()=>null))?.value;
+            const old=item.kind?(await legacyWriting(owner,undefined,item.kind,initialForm(item.kind,isArticle(item.kind))))?.form:undefined;
+            const form=draft?.form??old;
+            return form&&(form.title.trim()||form.content.trim())?{label:form.title.trim()||'未命名稿件',href:item.href}:null;
+        })).then(entries=>{if(live)setLocalNew(entries.filter((entry):entry is NonNullable<typeof entry>=>entry!==null));});
         return ()=>{live=false;};
-    },[active,owner,refresh]);
+    },[active,owner,refresh,isPlans,period,view,group,related]);
     return <main className={`notes-workspace${active ? ' notes-open' : ''}${active&&focused?' notes-focused':''}`}>
         <Helmet><title>{`${isPlans?'周期计划':'笔记'} - ${process.env.NAME}`}</title><meta name="robots" content="noindex,nofollow" /></Helmet>
         <header className="notes-toolbar"><h1>{isPlans?'周期计划':'笔记'}</h1><div>
             {active && <button className="notes-return" onClick={returnToList}>返回列表</button>}
             {active&&<button aria-pressed={focused} onClick={()=>setFocused(value=>!value)} className="notes-focus">{focused?'退出专注':'专注模式'}</button>}
-            {isPlans?<><Link href="/life/todos">待办与每日三件事</Link>
-                <Link href="/life/plans?period=month&id=new">新建月度计划</Link>
-                <Link href="/life/plans?period=month&id=new&template=ic">12 月 IC 实践模板</Link>
-                <Link href="/life/plans?period=quarter&id=new">新建季度计划</Link></>:<details className="notes-new"><summary>新建</summary><div>
+            {isPlans?<details className="notes-new"><summary>新建计划</summary><div>
+                <Link href="/life/plans?period=month&id=new">月度计划</Link>
+                <Link href="/life/plans?period=quarter&id=new">季度计划</Link>
+                <Link href="/life/plans?period=month&id=new&template=ic">IC 实践模板</Link>
+            </div></details>:<details className="notes-new"><summary>新建</summary><div>
                 <button type="button" onClick={()=>openNew('diary')}>日记</button>
                 <button type="button" onClick={()=>openNew('memo')}>备忘录</button>
-                <button type="button" onClick={()=>openNew('article')}>文章草稿</button>
-                {Object.keys(collections).map(name=><button key={name} type="button" onClick={()=>openTemplate(name)}>{name}</button>)}
+                <button type="button" onClick={()=>openNew('article')}>写文章</button>
             </div></details>}
             {canBackup && <BackupControls token={token} onRestored={() => setRefresh(value=>value+1)} />}
         </div></header>
@@ -142,22 +178,8 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
                 {isPlans?<><Link href="/life/plans" aria-current={!period?'page':undefined}>全部计划</Link>
                     <Link href="/life/plans?period=month" aria-current={period==='month'?'page':undefined}>月度</Link>
                     <Link href="/life/plans?period=quarter" aria-current={period==='quarter'?'page':undefined}>季度</Link></>:
-                    <>{navItem('all')}
-                    <details className="notes-nav-section" open={!articleView&&!group}>
-                        <summary>记录</summary>
-                        {(['diary','memo','draft'] as const).map(navItem)}
-                        {view==='diary'&&<WorkspaceCollections token={token} route={path} scope="diary" onChange={()=>setRefresh(value=>value+1)} />}
-                    </details>
-                    <details className="notes-nav-section" open={!articleView&&(view==='memo'||Boolean(group))}>
-                        <summary>资料</summary>
-                        <WorkspaceCollections token={token} route={path} scope="memo" selected={articleView?undefined:group} onChange={()=>setRefresh(value=>value+1)} />
-                    </details>
-                    <details className="notes-nav-section" open={articleView}>
-                        <summary>文章管理</summary>
-                        {(['article-drafts','published'] as const).map(navItem)}
-                        {articleView&&<WorkspaceCollections token={token} route={path} scope="blog" selected={group} onChange={()=>setRefresh(value=>value+1)} />}
-                    </details></>}
-                {view==='diary' && <label>日期<input type="date" value={day} onChange={e=>setDay(e.target.value)} /></label>}
+                    <>{(['diary','memo','articles'] as const).map(navItem)}
+                    {view!=='all'&&<WorkspaceCollections key={view} token={token} route={path} scope={articleView?'blog':view} selected={group} onChange={()=>setRefresh(value=>value+1)} />}</>}
             </nav>
             <section className="notes-list" ref={list} onScroll={event=>{
                 if (event.currentTarget.getClientRects().length) scroll.current=event.currentTarget.scrollTop;
@@ -166,43 +188,53 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
                     <input aria-label="搜索笔记" placeholder="搜索标题、正文、标签" maxLength={120} value={terms} onChange={e=>{setTerms(e.target.value);if(!e.target.value)setSearch('');}} />
                     <button type="submit">搜索</button>
                 </form>
+                {!isPlans&&<div className="notes-list-filters"><label>年月 <input type="month" aria-label="筛选年月" value={month} onChange={event=>changeFilter('month',event.target.value)} /></label>
+                    {month&&<button type="button" onClick={()=>changeFilter('month','')}>清除年月</button>}
+                    {articleView&&<label>状态 <select aria-label="文章状态" value={articleStatus} onChange={event=>changeFilter('status',event.target.value)}>
+                        <option value="">全部文章</option><option value="unpublished">未发布</option><option value="published">已发布</option>
+                    </select></label>}
+                </div>}
                 {tag && <button onClick={()=>setTag('')}>清除标签「{tag}」</button>}
-                {!search&&!day&&!tag&&!group&&Object.entries(localNew).filter(([kind,title])=>title && (view==='all'||view===kind||
-                    (view==='article-drafts'&&kind==='article')||(view==='draft'&&kind!=='article'))).map(([kind,title])=>
-                    <button className="notes-local-row" key={kind} type="button" onClick={()=>openNew(kind as Kind)}>继续本机稿 · {title}</button>)}
+                {!search&&!month&&!tag&&articleStatus!=='published'&&localNew.map(item=>
+                    <Link className="notes-local-row" key={item.href} href={item.href}>继续本机稿 · {item.label}</Link>)}
                 {notice && <p role="status">{notice}</p>}
-                {error && <p role="alert">{error} <button onClick={()=>result?.next ? void next() : setRefresh(value=>value+1)}>重试</button></p>}
+                {error&&<p role="alert">{error} {result?.notes.length?'正在显示上次读取的列表。':'当前无法确认云端是否有记录。'} <button type="button" onClick={()=>setRefresh(value=>value+1)}>重试</button></p>}
                 {group&&!isPlans&&<button type="button" onClick={currentGroupNew}>新建{group}</button>}
-                {!result && !error && <p role="status">正在载入笔记…</p>}
-                {result?.notes.length===0 && <p>{search||tag||day?'没有符合条件的笔记。':'暂无笔记。'}</p>}
+                {loading&&(!result?.notes.length||cachedList)&&<p role="status">正在读取云端{isPlans?'计划':'列表'}…</p>}
+                {!loading&&!cachedList&&!error&&result?.notes.length===0&&<p>{search||tag||month?'没有符合条件的记录。':isPlans?'暂无周期计划。':'暂无记录。'}</p>}
                 {result?.notes.map(note => <article className="notes-row" key={note.id}>
                     <Link href={workspaceLink(String(note.id))} aria-current={String(note.id)===active?'page':undefined}>
                         <strong>{note.pinned?'⌖ ':''}{note.title || '未命名笔记'}</strong>
-                        <small>{note.day} · {noteKindLabels[note.kind]}</small>
+                        <small>{note.day} · {isArticle(note.kind)?note.draft?'未发布':'已发布':noteKindLabels[note.kind]}</small>
                         <span>{note.excerpt}</span>
                     </Link>
                     {!isPlans&&!related&&note.tags.some(name=>!name.startsWith(collectionPrefix)&&!name.startsWith('后日谈关联-')) &&
                         <div>{note.tags.filter(name=>!name.startsWith(collectionPrefix)&&!name.startsWith('后日谈关联-'))
                             .map(name=><button key={name} onClick={()=>setTag(name)}>#{name}</button>)}</div>}
                 </article>)}
-                {result?.next && <button disabled={more} onClick={()=>void next()}>{more?'正在载入…':'加载更多'}</button>}
+                {pageError&&<p role="alert">下一页暂未读取。</p>}
+                {result?.next&&!cachedList&&!error&&<button disabled={more||loading} onClick={()=>void next()}>{more?'正在载入…':pageError?'重试下一页':'加载更多'}</button>}
             </section>
             <section className="notes-reader" aria-label="笔记正文">
                 {active ? <NoteEditor key={`${active}:${active==='new'?groupedNew??newKind:''}`} owner={owner} token={token} id={active} canRecoverLegacy={canBackup&&!groupedNew}
                     group={group} related={related} slot={groupedNew} period={period} icTemplate={icTemplate}
-                    defaultKind={newKind} defaultDraft={view==='draft'||isArticle(newKind)}
+                    defaultKind={newKind} defaultDraft={isArticle(newKind)}
                     onCopy={()=>openNew('article')}
                     onSaved={(id,form)=>{
                         setRefresh(value=>value+1);
                         if(id&&form) {
                             const savedPeriod=isPlans&&readWindow(form.summary)?.period;
-                            navigate(savedPeriod?`/life/plans?period=${savedPeriod}&id=${id}`:group?workspaceLink(String(id)):`${base}/${targetView(form)}?id=${id}`);
+                            navigate(savedPeriod?`/life/plans?period=${savedPeriod}&id=${id}`:group||targetView(form)===view?workspaceLink(String(id)):`${base}/${targetView(form)}?id=${id}`);
                         }
                     }}
-                    onDiscarded={()=>{setNotice('已移除本机暂存稿。');setRefresh(value=>value+1);returnToList();}}
+                    onDiscarded={uncertain=>{
+                        setNotice(uncertain?'已移除本机暂存稿。之前的云端提交结果未确认。':'已移除本机暂存稿。');
+                        if(uncertain)setRefresh(value=>value+1);
+                        returnToList();
+                    }}
                     onDeleted={id=>{setResult(current=>current&&({...current,notes:current.notes.filter(note=>note.id!==id)}));setNotice('云端记录已删除。');setRefresh(value=>value+1);returnToList();}}
-                    onPublished={id=>{setRefresh(value=>value+1);navigate(`${base}/published?id=${id}`);}} />
-                    : <p className="notes-empty-reader">选择一条笔记，或新建笔记。</p>}
+                    onPublished={id=>{setRefresh(value=>value+1);navigate(`${base}/articles?status=published&id=${id}`);}} />
+                    : <p className="notes-empty-reader">{isPlans?'选择或新建计划。':articleView?'选择或撰写文章。':'选择或新建笔记。'}</p>}
             </section>
         </div>
     </main>;
@@ -214,7 +246,7 @@ function initialForm(kind: Kind, draft:boolean): NoteForm {
 
 function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLegacy, onSaved, onPublished, onCopy, onDeleted,onDiscarded,group,related,slot,period,icTemplate }:
     {owner:number;token:string;id:string;defaultKind:Kind;defaultDraft:boolean;canRecoverLegacy:boolean;
-        onSaved:(id?:number,form?:NoteForm)=>void;onPublished:(id:number)=>void;onCopy:()=>void;onDeleted:(id:number)=>void;onDiscarded:()=>void;
+        onSaved:(id?:number,form?:NoteForm)=>void;onPublished:(id:number)=>void;onCopy:()=>void;onDeleted:(id:number)=>void;onDiscarded:(uncertain:boolean)=>void;
         group?:string;related?:string;slot?:string;period?:Period;icTemplate:boolean}) {
     const record = id==='new'?slot??defaultKind:id;
     const storage = draftKey(owner,record);
@@ -233,7 +265,6 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
     const [todoOptions,setTodoOptions]=useState<LifeTodo[]>();
     const [evidenceOptions,setEvidenceOptions]=useState<NoteSummary[]>();
     const [months,setMonths]=useState<{id:number;title:string;content:string;summary?:string}[]>([]);
-    const [recall,setRecall]=useState(false);
     const profile=useContext(ProfileContext);
     const editor = useRef<HTMLTextAreaElement>(null);
     const publishDialog = useRef<HTMLDialogElement>(null);
@@ -328,6 +359,7 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
     const formForSave = ():NoteForm|undefined => {
         if (!local) return;
         const form = noteWriteFields({...local.form,tags:local.tagsInput.split(/[，,\n]/).map(tag=>tag.trim()).filter(Boolean)});
+        if(!isArticle(form.kind))form.draft=false;
         if (!form.content.trim()) {setStatus('请输入正文。');return;}
         if (form.tags.includes(collectionPrefix+planCollection)) {
             const window=readWindow(form.summary);
@@ -499,7 +531,7 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
         setBusy(true);
         try {
             await setCached(storage,null,owner);
-            if (isActive())onDiscarded();
+            if (isActive())onDiscarded(Boolean(local?.attempt&&!local.attempt.rejected));
         } catch {if(isActive())setStatus('暂未移除本机暂存稿，请重试。');}
         finally {if(isActive())setBusy(false);}
     };
@@ -533,10 +565,31 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
                         <button className="notes-split-toggle" type="button" aria-pressed={mode==='split'} onClick={()=>setMode('split')}>并排预览</button>
                     </div>
                     <div>
-                        {!(cloud&&isArticle(cloud.kind)&&!cloud.draft) && <button type="submit" disabled={id!=='new'&&!cloud}>{isArticle(local.form.kind)?'同步草稿':'保存并同步'}</button>}
+                        {!(cloud&&isArticle(cloud.kind)&&!cloud.draft) && <button type="submit" disabled={id!=='new'&&!cloud}>{isArticle(local.form.kind)?'保存文章':'保存并同步'}</button>}
+                        <button type="button" aria-expanded={settingsOpen} aria-controls="note-editor-settings" onClick={()=>setSettingsOpen(value=>!value)}>设置</button>
                         {cloud&&isArticle(cloud.kind)&&<button className="notes-publish" type="button" onClick={()=>setConfirmPublish(true)}>{cloud.draft?'发布文章':'发布更新'}</button>}
                     </div>
                 </div>
+                {settingsOpen&&<section className="notes-editor-settings" id="note-editor-settings" aria-label="编辑设置">
+                    <div className="notes-editor-meta">
+                        {!isPlan&&<label>类型<select value={local.form.kind} onChange={e=>change({...local,form:{...local.form,kind:e.target.value as Kind}})}>
+                            {isArticle(local.form.kind)?<><option value="article">文章</option><option value="essay">随笔</option></>:<><option value="diary">日记</option><option value="memo">备忘录</option></>}
+                        </select></label>}
+                        {!isPlan&&(!cloud||cloud.draft||!isArticle(cloud.kind))&&<label>日期<input type="date" value={local.form.day} onChange={e=>change({...local,form:{...local.form,day:e.target.value}})} /></label>}
+                        {(!cloud||cloud.draft||!isArticle(cloud.kind))&&<label><input type="checkbox" checked={local.form.pinned} onChange={e=>change({...local,form:{...local.form,pinned:e.target.checked}})} />置顶</label>}
+                    </div>
+                    <label>标签（用逗号分隔）<input value={local.tagsInput} maxLength={1320} onChange={e=>change({...local,tagsInput:e.target.value})} /></label>
+                    {!!tagOptions.length&&<div className="notes-markdown-tools" aria-label="已有标签">{tagOptions.slice(0,30).map(tag=>{
+                        const selected=local.tagsInput.split(/[，,\n]/).map(value=>value.trim()).filter(Boolean);
+                        const has=selected.includes(tag);
+                        return <button key={tag} type="button" aria-pressed={has} onClick={()=>change({...local,tagsInput:(has?selected.filter(name=>name!==tag):[...selected,tag]).join('，')})}>{tag}</button>;
+                    })}</div>}
+                    {isArticle(local.form.kind)&&<label>摘要<textarea rows={3} value={local.form.summary??''} maxLength={5000} onChange={e=>change({...local,form:{...local.form,summary:e.target.value}})} /></label>}
+                    <button type="button" onClick={()=>setConfirmDelete('local')}>移除本机稿</button>
+                    {cloud&&<button type="button" onClick={()=>setConfirmDelete('cloud')}>删除云端记录</button>}
+                    {!isPlan&&!isArticle(local.form.kind)&&<button type="button" onClick={()=>void copyAsArticle()}>复制为文章</button>}
+                    {canRecoverLegacy&&!local.form.content.trim()&&<button type="button" onClick={recoverOlderWriting}>恢复更早的浏览器写作稿</button>}
+                </section>}
                 <label>标题<input value={local.form.title} maxLength={500} onChange={e=>change({...local,form:{...local.form,title:e.target.value}})} /></label>
                 {isPlan&&planWindow&&<div className="notes-editor-meta">
                     <label>周期<select value={planWindow.period} onChange={event=>{
@@ -587,40 +640,17 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
                     const url=planWindow?.period==='quarter'?`/life/plans?period=month&id=${note.id}`:`/blog/notes?id=${note.id}`;
                     insertMarkdown(`\n[记录 #${note.id}](${url})\n`);setEvidenceOptions(undefined);
                 }}><option value="">选择记录</option>{evidenceOptions.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}
-                <details className="notes-editor-settings" onToggle={event=>setSettingsOpen(event.currentTarget.open)}><summary>设置</summary>
-                    <div className="notes-editor-meta">
-                        {!isPlan&&<label>类型<select value={local.form.kind} onChange={e=>change({...local,form:{...local.form,kind:e.target.value as Kind}})}>
-                            {isArticle(local.form.kind)?<><option value="article">文章</option><option value="essay">随笔</option></>:<><option value="diary">日记</option><option value="memo">备忘录</option></>}
-                        </select></label>}
-                        {!isPlan&&(!cloud||cloud.draft||!isArticle(cloud.kind))&&<label>日期<input type="date" value={local.form.day} onChange={e=>change({...local,form:{...local.form,day:e.target.value}})} /></label>}
-                        {(!cloud||cloud.draft||!isArticle(cloud.kind))&&<label><input type="checkbox" checked={local.form.pinned} onChange={e=>change({...local,form:{...local.form,pinned:e.target.checked}})} />置顶</label>}
-                        {!isPlan&&!isArticle(local.form.kind)&&<label><input type="checkbox" checked={local.form.draft} onChange={e=>change({...local,form:{...local.form,draft:e.target.checked}})} />存为笔记草稿</label>}
-                    </div>
-                    <label>标签（用逗号分隔）<input value={local.tagsInput} maxLength={1320} onChange={e=>change({...local,tagsInput:e.target.value})} /></label>
-                    {!!tagOptions.length&&<div className="notes-markdown-tools" aria-label="已有标签">{tagOptions.slice(0,30).map(tag=>{
-                        const selected=local.tagsInput.split(/[，,\n]/).map(value=>value.trim()).filter(Boolean);
-                        const has=selected.includes(tag);
-                        return <button key={tag} type="button" aria-pressed={has} onClick={()=>change({...local,tagsInput:(has?selected.filter(name=>name!==tag):[...selected,tag]).join('，')})}>{tag}</button>;
-                    })}</div>}
-                    {isArticle(local.form.kind)&&<label>摘要<textarea rows={3} value={local.form.summary??''} maxLength={5000} onChange={e=>change({...local,form:{...local.form,summary:e.target.value}})} /></label>}
-                    <button type="button" onClick={()=>setConfirmDelete('local')}>移除本机稿</button>
-                    {cloud&&<button type="button" onClick={()=>setConfirmDelete('cloud')}>删除云端记录</button>}
-                    {!isPlan&&!isArticle(local.form.kind)&&<button type="button" onClick={()=>void copyAsArticle()}>复制为文章草稿</button>}
-                    {canRecoverLegacy&&!local.form.content.trim()&&<button type="button" onClick={recoverOlderWriting}>恢复更早的浏览器写作稿</button>}
-                </details>
+
                 {cloud && local.revision!==cloud.revision && <details><summary>对照云端版本</summary>
                     <h3>{cloud.title}</h3><pre>{cloud.content}</pre>
                     <button type="button" onClick={()=>change({...local,revision:cloud.revision})}>确认以本机内容作为下一次保存版本</button>
                 </details>}
             </fieldset>
         </form> : cloud ? <><header className="notes-detail-head">
-            <div><h2>{cloud.title}</h2><small>{isPlan&&planWindow?`${planTags[planWindow.period]} · ${planWindow.start} 至 ${planWindow.end}`:`${cloud.day} · ${noteKindLabels[cloud.kind]}`}{cloud.draft?' · 草稿':''}</small></div>
+            <div><h2>{cloud.title}</h2><small>{isPlan&&planWindow?`${planTags[planWindow.period]} · ${planWindow.start} 至 ${planWindow.end}`:`${cloud.day} · ${noteKindLabels[cloud.kind]}`}{isArticle(cloud.kind)?cloud.draft?' · 未发布':' · 已发布':''}</small></div>
             <div><button onClick={editCloud}>继续编辑</button><button disabled={busy} type="button" onClick={()=>setConfirmDelete('cloud')}>删除</button>
             {isPlan&&nextAction(cloud.content)&&<Link href={`/life/todos?plan=${cloud.id}`}>安排下一步</Link>}
-            {!isPlan&&!isArticle(cloud.kind)&&<>
-                <Link href={`${base}/memo?collection=${encodeURIComponent('后日谈')}&related=${cloud.id}&id=new`}>写后日谈</Link>
-                <Link href={`${base}/memo?collection=${encodeURIComponent('后日谈')}&related=${cloud.id}`}>查看后日谈</Link>
-                <button type="button" onClick={()=>void copyAsArticle()}>复制为文章草稿</button></>}
+            {!isPlan&&!isArticle(cloud.kind)&&<button type="button" onClick={()=>void copyAsArticle()}>复制为文章</button>}
             {isArticle(cloud.kind)&&!cloud.draft&&<Link href={`/blog/feed/${cloud.id}`}>查看公开文章</Link>}</div>
         </header>
         {isPlan&&<p>{milestones(cloud.content).done} / {milestones(cloud.content).total} 项里程碑完成</p>}
@@ -628,9 +658,7 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
             <Link href={`/life/plans?period=month&id=${month.id}`}>{month.title}</Link>
             {' · '}{milestones(month.content).done} / {milestones(month.content).total} 项完成
         </li>)}</ul>}
-        {cloud.tags.some(tag=>tag===collectionPrefix+'阅读'||tag===collectionPrefix+'观影')&&
-            <button type="button" aria-pressed={recall} onClick={()=>setRecall(value=>!value)}>{recall?'展开原记录':'回顾作品'}</button>}
-        {recall?<p>先回想一个段落或场景，它为什么留在你的记忆里？</p>:<NoteMarkdown content={cloud.content} />}
+        <NoteMarkdown content={cloud.content} />
         </> : !status && <p role="status">正在打开笔记…</p>}
         {confirmPublish&&local&&<dialog ref={publishDialog} className="notes-publish-dialog" aria-label="确认公开发布" onClose={()=>setConfirmPublish(false)}>
             <h2>{cloud?.draft?'公开发布文章':'公开发布更新'}</h2>

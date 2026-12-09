@@ -153,6 +153,9 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         expect(await json('/notes/',a,articleAttempt)).toEqual(draft);
         expect((await json('/notes/?view=article-drafts')).notes.map((note:any)=>note.id)).toEqual([draft.insertedId]);
         expect((await json('/notes/?view=draft')).notes.map((note:any)=>note.id)).toEqual([21]);
+        expect((await json('/notes/?view=articles&articleStatus=unpublished')).notes.map((note:any)=>note.id)).toEqual([draft.insertedId]);
+        expect((await json('/notes/?view=all&includeDrafts=1')).notes.some((note:any)=>note.id===21)).toBe(true);
+        expect((await json('/notes/?view=all&includeDrafts=1',b)).notes.some((note:any)=>note.id===21)).toBe(false);
         const remote = await json('/notes/'+draft.insertedId);
         const publishBody = {kind:article.kind,title:article.title,content:article.content,tags:article.tags,summary:article.summary,revision:remote.revision};
         const publishPath = '/notes/'+draft.insertedId+'/publish';
@@ -178,6 +181,8 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         expect(await raw.prepare('SELECT draft,listed,content FROM feeds WHERE id=?').bind(restoredArticle.copies[0].id).first())
             .toEqual({draft:1,listed:0,content:article.content});
         expect(await raw.prepare('SELECT draft,listed FROM feeds WHERE id=?').bind(draft.insertedId).first()).toEqual({draft:0,listed:1});
+        expect((await json('/notes/?view=articles&articleStatus=published')).notes.some((note:any)=>note.id===draft.insertedId)).toBe(true);
+        expect((await json('/notes/?view=articles')).notes.some((note:any)=>note.id===restoredArticle.copies[0].id)).toBe(true);
 
         const grouping='组：阅读';
         const exampleGroup={...newNote,title:'书目',content:'段落与感想',tags:[grouping,'主题'],clientKey:'notes-fixture-collection-1'};
@@ -191,6 +196,13 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         expect((await json(filters(grouping,'主题'))).notes.map((row:any)=>row.id)).toEqual([book.insertedId]);
         expect((await json(filters('组：周期计划','月度计划'))).notes.map((row:any)=>row.id)).toEqual([plan.insertedId]);
         expect((await json(filters('组：周期计划'),b)).notes).toEqual([]);
+        const nextMonth=await json('/notes/',a,{...planBody,title:'下月计划',day:'2027-01-01',clientKey:'notes-fixture-plan-january'});
+        await raw.prepare("UPDATE feeds SET created_at=unixepoch('2026-12-31 15:59:59') WHERE id=?").bind(plan.insertedId).run();
+        const monthly=filters('组：周期计划','月度计划')+'&includeDrafts=1';
+        expect((await json(monthly+'&month=2026-12&q=跑基线')).notes.map((row:any)=>row.id)).toEqual([plan.insertedId]);
+        expect((await json(monthly+'&month=2027-01')).notes.map((row:any)=>row.id)).toEqual([nextMonth.insertedId]);
+        expect((await json(monthly+'&month=2026-12',b)).notes).toEqual([]);
+        expect((await request(monthly+'&month=2026-13',a)).status).toBe(422);
 
         const count=await json('/tag/options/usage?'+new URLSearchParams({scope:'memo',name:grouping}));
         expect(count).toEqual({count:1});

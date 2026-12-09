@@ -32,8 +32,11 @@ export function WorkspaceCollections({token,scope,route,selected,onChange}:
             .catch(error=>{if(active)setMessage(notesError(error));});
         return ()=>{active=false;};
     },[token,scope,refresh]);
-    const groupNames=[...new Set([...(scope==='memo'?Object.keys(collections):[]),...options.filter(name=>name.startsWith(collectionPrefix))
+    const legacyGroups=new Set(['后日谈','特供备忘录']);
+    const groupNames=[...new Set([...(scope==='memo'?['阅读','观影']:[]),...options.filter(name=>name.startsWith(collectionPrefix))
         .map(name=>name.slice(collectionPrefix.length)).filter(name=>name!=='周期计划')])];
+    const groupLink=(name:string)=><Link key={name} href={(scope==='memo'?'/blog/notes/memo':route)+'?'+new URLSearchParams({collection:name})}
+        aria-current={name===selected?'page':undefined}>{name}</Link>;
     const pick=async (from:string,rename:boolean)=>{
         if(busy)return;
         const isGroup=from.startsWith(collectionPrefix);
@@ -62,8 +65,10 @@ export function WorkspaceCollections({token,scope,route,selected,onChange}:
         finally {setBusy(false);}
     };
     return <>
-        {scope!=='diary'&&groupNames.map(name=><Link key={name} href={(scope==='memo'?'/blog/notes/memo':route)+'?'+new URLSearchParams({collection:name})}
-            aria-current={name===selected?'page':undefined}>{name}</Link>)}
+        {scope!=='diary'&&groupNames.filter(name=>!legacyGroups.has(name)||name===selected).map(groupLink)}
+        {scope==='memo'&&groupNames.some(name=>legacyGroups.has(name)&&name!==selected)&&<details>
+            <summary>历史分组</summary>{groupNames.filter(name=>legacyGroups.has(name)&&name!==selected).map(groupLink)}
+        </details>}
         <details onToggle={event=>setOpen(event.currentTarget.open)}>
             <summary>{scope!=='diary'?'管理分组与标签':'管理标签'}</summary>
             {open&&<fieldset disabled={busy} className="notes-collection-admin">

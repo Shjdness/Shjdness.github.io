@@ -27,6 +27,7 @@ const workspaceScope = "n.uid=? AND n.kind IN ('diary','memo','article','essay')
 export const noteColumns = `n.id,n.kind,n.title,n.content,n.summary,n.alias,n.draft,n.top,n.created_at,n.updated_at,${tagsSql} AS tags`;
 const positiveId = /^[1-9][0-9]{0,14}$/;
 const date = t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
+const month = t.String({ pattern: '^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])$' });
 const kind = t.Union([t.Literal('diary'), t.Literal('memo')]);
 const articleKind = t.Union([t.Literal('article'), t.Literal('essay')]);
 const payload = {
@@ -35,7 +36,10 @@ const payload = {
     summary: t.Optional(t.String({maxLength:5000})),
     tags: t.Array(t.String({ maxLength: 64 }), { maxItems: 20 }),
 };
-const validationFields = new Set([...Object.keys(payload),'revision','clientKey']);
+const validationFields = new Set([...Object.keys(payload),'revision','clientKey','month']);
+
+const matchingTag = (condition: string) => `EXISTS(SELECT 1 FROM feed_hashtags f
+    JOIN hashtags h ON h.id=f.hashtag_id WHERE f.feed_id=n.id AND ${condition})`;
 const legacyDetailFields = {id:t.Optional(t.Integer({minimum:1})),updatedAt:t.Optional(t.Integer())};
 
 export function shanghaiDay(value: number) {
@@ -113,26 +117,36 @@ export function NotesService() {
         .get('/', async ({ uid, writer, query, set }) => {
             if (!uid || !writer) { set.status = 403; return; }
             const view = query.view ?? 'all';
-            const articleView = view === 'article-drafts' || view === 'published';
-            const where = [articleView ? articleScope : notesScope, view === 'draft' || view === 'article-drafts' ? 'n.draft=1' : 'n.draft=0'];
+            const articleView = view === 'articles' || view === 'article-drafts' || view === 'published';
+            const where = [articleView ? articleScope : notesScope];
+            if (view === 'draft' || view === 'article-drafts' || (view === 'articles' && query.articleStatus === 'unpublished')) where.push('n.draft=1');
+            else if (view === 'published' || (view === 'articles' && query.articleStatus === 'published') ||
+                (!articleView && query.includeDrafts !== '1')) where.push('n.draft=0');
             const args: unknown[] = [uid];
             const order = view === 'diary' ? 'created_at' : 'updated_at';
             if (view === 'diary' || view === 'memo') { where.push('n.kind=?'); args.push(view); }
-            if (query.day) {
+            if (query.month) {
+                const start = dayStart(query.month+'-01');
+                if (start === undefined || query.day) {set.status=400;return {error:'month'};}
+                const next = new Date(query.month+'-01T00:00:00Z');
+                next.setUTCMonth(next.getUTCMonth()+1);
+                const end = next.getTime()/1000-8*3600;
+                where.push('n.created_at>=? AND n.created_at<?');args.push(start,end);
+            } else if (query.day) {
                 const start = dayStart(query.day);
                 if (start === undefined) { set.status = 400; return; }
                 where.push('n.created_at>=? AND n.created_at<?'); args.push(start, start + 86400);
             }
             if (query.tag?.trim()) {
-                where.push(`EXISTS(SELECT 1 FROM json_each(${tagsSql}) WHERE value=?)`); args.push(query.tag.trim());
+                where.push(matchingTag('h.name=?')); args.push(query.tag.trim());
             }
             if (query.group?.trim()) {
-                where.push(`EXISTS(SELECT 1 FROM json_each(${tagsSql}) WHERE value=?)`); args.push(query.group.trim());
+                where.push(matchingTag('h.name=?')); args.push(query.group.trim());
             }
             if (query.q?.trim()) {
                 const term = query.q.trim();
                 where.push(`(instr(lower(n.title),lower(?))>0 OR instr(lower(n.content),lower(?))>0
-                    OR EXISTS(SELECT 1 FROM json_each(${tagsSql}) WHERE instr(lower(value),lower(?))>0))`);
+                    OR ${matchingTag('instr(lower(h.name),lower(?))>0')})`);
                 args.push(term, term, term);
             }
             if (query.after) {
@@ -151,8 +165,9 @@ export function NotesService() {
                 day: shanghaiDay(row.created_at * 1000), updatedAt: row.updated_at,
             })), next: results.length > 30 ? `${last.top}:${last[order]}:${last.id}` : null };
         }, { query: t.Object({
-            view: t.Optional(t.Union([kind,t.Literal('all'),t.Literal('draft'),t.Literal('article-drafts'),t.Literal('published')])),
-            day: t.Optional(date), tag: t.Optional(t.String({maxLength:64})), group: t.Optional(t.String({maxLength:64})), q: t.Optional(t.String({maxLength:120})),
+            view: t.Optional(t.Union([kind,t.Literal('all'),t.Literal('draft'),t.Literal('articles'),t.Literal('article-drafts'),t.Literal('published')])),
+            articleStatus:t.Optional(t.Union([t.Literal('unpublished'),t.Literal('published')])),includeDrafts:t.Optional(t.Literal('1')),
+            day: t.Optional(date),month:t.Optional(month),tag: t.Optional(t.String({maxLength:64})), group: t.Optional(t.String({maxLength:64})), q: t.Optional(t.String({maxLength:120})),
             after: t.Optional(t.String({pattern:'^-?\\d{1,15}:-?\\d{1,15}:[1-9]\\d{0,14}$'})),
         }) })
         .get('/:id', async ({ uid, writer, params, set }) => {
