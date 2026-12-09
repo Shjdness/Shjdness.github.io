@@ -44,6 +44,12 @@ jobs:
             if [ "$attempt" = 36 ]; then echo 'Blog and Life workspace APIs not ready' >&2; exit 1; fi
             sleep 10
           done
+          for attempt in $(seq 1 36); do
+            archive="$(curl --fail --silent --max-time 15 "$API_URL/life-archive-capabilities" || true)"
+            if echo "$archive" | grep -Fq '"reportAutomation":false'; then break; fi
+            if [ "$attempt" = 36 ]; then echo 'Life archive API not ready' >&2; exit 1; fi
+            sleep 10
+          done
           timeline_ready=0
           for attempt in $(seq 1 36); do
             page="$(curl --fail --silent --max-time 15 "$API_URL/feed/timeline/page?limit=1" || true)"
@@ -125,7 +131,7 @@ jobs:
             mkdir -p "client/dist/blog/$route"
             cp client/dist/index.html "client/dist/blog/$route/index.html"
           done
-          for route in "" todos habits calendar plans reports year focus-history check-in pomodoro; do
+          for route in "" todos habits calendar plans reports year focus-history check-in pomodoro data; do
             mkdir -p "client/dist/life/$route"
             cp client/dist/index.html "client/dist/life/$route/index.html"
           done

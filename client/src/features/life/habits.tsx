@@ -1,8 +1,8 @@
-import { Link,useSearch } from 'wouter';
+import {useSearch} from 'wouter';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { accountIdFromToken, enqueueMutation, getCached, setCached, getSyncQueue } from '../../data/local-first';
 import { getCookie } from 'typescript-cookie';
-import { addDays, CLOUD_REFRESH_EVENT, isoDay, isoDayParam, lifeApi, mondayOf, type CalendarData, type DailyNote, type Habit, type Log } from './model';
+import { addDays, CLOUD_REFRESH_EVENT, isoDay, isoDayParam, lifeApi, mondayOf, shanghaiDay,type CalendarData, type DailyNote, type Habit, type Log } from './model';
 import { assertCurrentAccount, mergePendingHabitData } from './sync';
 import { LifeLayout } from './layout';
 
@@ -13,18 +13,14 @@ export function HabitView() {
   return <HabitWeekNavigation key={noteDate ?? 'current'} noteDate={noteDate} />;
 }
 
-export function TodayHabits({date}:{date:string}) {
-  return <HabitWeekNavigation key={date} noteDate={date} compact />;
-}
-
-function HabitWeekNavigation({ noteDate,compact }: { noteDate?: string;compact?:boolean }) {
-  const [weekStart, setWeekStart] = useState(() => mondayOf(noteDate ? new Date(noteDate + 'T12:00:00') : new Date()));
+function HabitWeekNavigation({ noteDate }: { noteDate?: string }) {
+  const [weekStart, setWeekStart] = useState(() => mondayOf(new Date((noteDate??shanghaiDay())+'T12:00:00')));
   const ownerId = accountIdFromToken(getCookie('token'));
-  return ownerId ? <HabitWeek key={`${ownerId}:${isoDay(weekStart)}`} {...{ ownerId, weekStart, setWeekStart, noteDate,compact }} /> : null;
+  return ownerId ? <HabitWeek key={`${ownerId}:${isoDay(weekStart)}`} {...{ ownerId, weekStart, setWeekStart, noteDate }} /> : null;
 }
 
-function HabitWeek({ ownerId, weekStart, setWeekStart, noteDate,compact }: {
-  ownerId: number; weekStart: Date; setWeekStart: (date: Date) => void; noteDate?: string;compact?:boolean;
+function HabitWeek({ ownerId, weekStart, setWeekStart, noteDate }: {
+  ownerId: number; weekStart: Date; setWeekStart: (date: Date) => void; noteDate?: string;
 }) {
   const [data, setData] = useState<HabitWeekData | null>(null);
   const { habits, logs, notes } = data ?? { habits: [], logs: [], notes: [] };
@@ -32,7 +28,7 @@ function HabitWeek({ ownerId, weekStart, setWeekStart, noteDate,compact }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const requestedNote = noteDate && noteDate >= isoDay(weekStart) && noteDate <= isoDay(addDays(weekStart, 6)) ? noteDate : undefined;
-  const [selectedDate, setSelectedDate] = useState(requestedNote ?? isoDay());
+  const [selectedDate, setSelectedDate] = useState(requestedNote ?? (shanghaiDay()>=isoDay(weekStart)&&shanghaiDay()<=isoDay(addDays(weekStart,6))?shanghaiDay():isoDay(weekStart)));
   const [noteDraft, setNoteDraft] = useState('');
   const [editing, setEditing] = useState<Habit | null>(null);
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(weekStart, index)), [weekStart]);
@@ -151,7 +147,7 @@ function HabitWeek({ ownerId, weekStart, setWeekStart, noteDate,compact }: {
   };
   const updateHabit = async (habit: Habit, patch: { name: string; description: string; active?: boolean }) => {
     const next = habits.map(item => item.id === habit.id
-      ? { ...item, name: patch.name, description: patch.description, active: patch.active === false ? 0 : item.active }
+      ? { ...item, name: patch.name, description: patch.description, active: patch.active===undefined?item.active:Number(patch.active) }
       : item);
     if (await save('habit', patch.active === false ? 'archive' : 'update', { id: habit.id, patch }, { habits: next, logs, notes })) setEditing(null);
   };
@@ -183,29 +179,71 @@ function HabitWeek({ ownerId, weekStart, setWeekStart, noteDate,compact }: {
       date: selectedDate, update: value => ({ ...value, notes: withoutNote(value.notes || []) }),
     })) setNoteDraft('');
   };
-  const activeHabits = habits.filter(habit => habit.active);
-  if(compact&&noteDate)return <section className="life-today-block">
-    <header><h2>习惯</h2><Link href="/life/habits">查看本周</Link></header>
-    {error?<p role="alert">{error}</p>:!data?<p role="status">正在读取习惯…</p>:!activeHabits.length?<p>暂无启用的习惯。</p>:
-      <ul className="life-today-habits">{activeHabits.slice(0,5).map(habit=>{
-        const done=logs.some(log=>log.habitId===habit.id&&log.date===noteDate&&log.completed);
-        return <li key={habit.id}><button type="button" aria-pressed={done} disabled={busy} onClick={()=>void toggle(habit.id,noteDate)}>
-          <span aria-hidden="true">{done?'✓':'○'}</span> {habit.name}
-        </button></li>;
-      })}</ul>}
-  </section>;
-  return <LifeLayout section="habits" title="习惯">{error && <p role="status">{error}</p>}<div className="habit-week-tools"><button onClick={() => setWeekStart(addDays(weekStart, -7))}><i className="ri-arrow-left-line" /> 上一周</button><strong>{isoDay(days[0])} — {isoDay(days[6])}</strong><button onClick={() => setWeekStart(mondayOf())}>本周</button><button onClick={() => setWeekStart(addDays(weekStart, 7))}>下一周 <i className="ri-arrow-right-line" /></button></div><div className="habit-week" role="grid"><div className="habit-week-head"><span>习惯</span>{days.map(day => { const date = isoDay(day); return <button key={date} className={selectedDate === date ? 'selected' : ''} onClick={() => setSelectedDate(date)}><b>{['日','一','二','三','四','五','六'][day.getDay()]}</b><small>{day.getDate()}</small></button>; })}</div>{activeHabits.map(habit => <div className="habit-week-row" key={habit.id}><span><strong>{habit.name}</strong><small>{habit.description}</small><button className="habit-edit-button" onClick={() => setEditing(habit)} title="编辑习惯"><i className="ri-edit-line" /></button></span>{days.map(day => { const date = isoDay(day); const done = logs.some(log => log.habitId === habit.id && log.date === date && log.completed); return <button key={date} className={done ? 'done' : ''} aria-label={`${habit.name} ${date} ${done ? '已完成' : '未完成'}`} disabled={busy} onClick={() => void toggle(habit.id, date)}><i className={done ? 'ri-check-line' : ''} /></button>; })}</div>)}</div><div className="life-add"><input value={name} maxLength={80} placeholder="添加习惯" onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void create(); }} /><button onClick={create} disabled={busy || !data}>添加</button></div><details className="daily-note" open={requestedNote ? true : undefined}><summary>当天便签 · {selectedDate}</summary><textarea value={noteDraft} maxLength={2000} placeholder="今天做了什么 / 有什么想记下来……" onChange={event => setNoteDraft(event.target.value)} /><div className="daily-note-actions"><button className="secondary" disabled={busy || !data || !noteDraft.trim()} onClick={() => void removeNote()}>清除</button><button disabled={busy || !data} onClick={saveNote}>保存当天记录</button></div></details>{editing && <HabitEditor habit={editing} onClose={() => setEditing(null)} onDelete={() => void removeHabit(editing)} onSave={patch => void updateHabit(editing, patch)} />}</LifeLayout>;
+  const activeHabits=habits.filter(habit=>habit.active);
+  const archived=habits.filter(habit=>!habit.active);
+  const checked=(habitId:number,date:string)=>logs.some(log=>log.habitId===habitId&&log.date===date&&log.completed);
+  return <LifeLayout section="habits" title="习惯">
+    {error&&<p role="status">{error}</p>}
+    <div className="habit-week-tools">
+      <button type="button" onClick={()=>setWeekStart(addDays(weekStart,-7))}>上一周</button>
+      <strong>{isoDay(days[0])} — {isoDay(days[6])}</strong>
+      <button type="button" onClick={()=>setWeekStart(mondayOf(new Date(shanghaiDay()+'T12:00:00')))}>本周</button>
+      <button type="button" onClick={()=>setWeekStart(addDays(weekStart,7))}>下一周</button>
+    </div>
+    <div className="habit-week" aria-label="本周习惯打卡">
+      <div className="habit-week-head"><span>习惯</span>{days.map(day=>{
+        const date=isoDay(day);
+        return <button type="button" key={date} className={selectedDate===date?'selected':''} aria-label={date} onClick={()=>setSelectedDate(date)}>
+          <b>{['日','一','二','三','四','五','六'][day.getDay()]}</b><small>{day.getDate()}</small>
+        </button>;
+      })}</div>
+      {activeHabits.map(habit=><div className="habit-week-row" key={habit.id}>
+        <button type="button" className="habit-name" onClick={()=>setEditing(habit)} aria-label={'查看与编辑 '+habit.name}>{habit.name}</button>
+        {days.map(day=>{
+          const date=isoDay(day),done=checked(habit.id,date);
+          return <button key={date} type="button" className={done?'done':''} aria-pressed={done} aria-label={`${habit.name} ${date} ${done?'已完成':'未完成'}`}
+            disabled={busy} onClick={()=>void toggle(habit.id,date)}>{done?'✓':'○'}</button>;
+        })}
+      </div>)}
+      {!activeHabits.length&&<p className="habit-empty">{data?'暂无启用的习惯。':'正在读取习惯…'}</p>}
+    </div>
+    <form className="life-add" onSubmit={event=>{event.preventDefault();void create();}}>
+      <input value={name} maxLength={80} aria-label="新增习惯" placeholder="新增习惯" onChange={event=>setName(event.target.value)}/>
+      <button disabled={busy||!data||!name.trim()}>添加</button>
+    </form>
+    <details className="daily-note" open={requestedNote?true:undefined}><summary>当天便签 · {selectedDate}</summary>
+      <textarea value={noteDraft} maxLength={2000} aria-label="当天便签" onChange={event=>setNoteDraft(event.target.value)}/>
+      <div className="daily-note-actions"><button type="button" disabled={busy||!data||!noteDraft.trim()} onClick={()=>void removeNote()}>清除</button>
+        <button type="button" disabled={busy||!data} onClick={()=>void saveNote()}>保存便签</button></div>
+    </details>
+    {!!archived.length&&<details className="workspace-details"><summary>已停用习惯（{archived.length}）</summary>
+      <ul className="life-archive-list">{archived.map(habit=><li key={habit.id}><button type="button" onClick={()=>setEditing(habit)}>{habit.name}</button>
+        <span> · 本周 {days.filter(day=>checked(habit.id,isoDay(day))).length} 次</span></li>)}</ul>
+    </details>}
+    {editing&&<HabitEditor habit={editing} completedDates={days.map(isoDay).filter(date=>checked(editing.id,date))}
+      onClose={()=>setEditing(null)} onDelete={()=>void removeHabit(editing)} onSave={patch=>void updateHabit(editing,patch)}/>}
+  </LifeLayout>;
 }
 
-function HabitEditor({ habit, onClose, onSave, onDelete }: { habit: Habit; onClose: () => void; onSave: (patch: { name: string; description: string; active?: boolean }) => void; onDelete: () => void }) {
-  const [name, setName] = useState(habit.name); const [description, setDescription] = useState(habit.description);
-  return <div className="habit-modal" role="dialog" aria-modal="true"><section><p>编辑习惯</p><h2>{habit.name}</h2><label>名称<input value={name} maxLength={80} onChange={event => setName(event.target.value)} /></label><label>说明<input value={description} maxLength={240} onChange={event => setDescription(event.target.value)} /></label><div className="habit-editor-actions"><button className="habit-delete" onClick={onDelete}>删除</button><button className="habit-archive" onClick={() => { if (window.confirm('停用后将不再显示于每周面板，但历史记录会保留。继续吗？')) onSave({ name, description, active: false }); }}>停用</button><span /><button onClick={onClose}>取消</button><button disabled={!name.trim()} onClick={() => onSave({ name: name.trim(), description: description.trim() })}>保存</button></div></section></div>;
+function HabitEditor({habit,completedDates,onClose,onSave,onDelete}:{habit:Habit;completedDates:string[];onClose:()=>void;
+  onSave:(patch:{name:string;description:string;active?:boolean})=>void;onDelete:()=>void}) {
+  const [name,setName]=useState(habit.name),[description,setDescription]=useState(habit.description);
+  return <div className="habit-modal" role="dialog" aria-modal="true" aria-label={habit.name}><section>
+    <h2>{habit.name}</h2><p>本周打卡 {completedDates.length?completedDates.join('、'):'暂无'}</p>
+    <label>名称<input maxLength={80} value={name} onChange={event=>setName(event.target.value)}/></label>
+    <label>说明<input maxLength={240} value={description} onChange={event=>setDescription(event.target.value)}/></label>
+    <div className="habit-editor-actions"><button type="button" className="habit-delete" onClick={onDelete}>删除</button>
+      <button type="button" className="habit-archive" onClick={()=>{if(!habit.active||window.confirm('停用习惯并保留历史打卡？'))onSave({name:habit.name,description:habit.description,active:!habit.active});}}>{habit.active?'停用':'重新启用'}</button>
+      <span/><button type="button" onClick={onClose}>关闭</button><button type="button" disabled={!name.trim()} onClick={()=>onSave({name:name.trim(),description:description.trim()})}>保存</button>
+    </div>
+  </section></div>;
 }
 
-export async function patchCalendarCache(date: string, update: (value: CalendarData) => CalendarData, expectedOwnerId?: number) {
+export async function patchCalendarCache(date:string,update:(value:CalendarData)=>CalendarData,expectedOwnerId?:number) {
   assertCurrentAccount(expectedOwnerId);
-  const key = `life:calendar:${date.slice(0, 7)}`; const cached = await getCached<CalendarData>(key, expectedOwnerId);
+  const key=`life:calendar:${date.slice(0,7)}`;
+  const cached=await getCached<CalendarData>(key,expectedOwnerId);
   assertCurrentAccount(expectedOwnerId);
-  if (cached) await setCached(key, update(cached.value), expectedOwnerId);
+  if(cached)await setCached(key,update(cached.value),expectedOwnerId);
   assertCurrentAccount(expectedOwnerId);
 }

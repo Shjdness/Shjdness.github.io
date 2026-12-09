@@ -116,6 +116,12 @@ it('keeps actual SQLite CRUD, scoped tags, public visibility, upload and backup 
   expect(await (await history('month=2027-01&limit=1',{headers})).json()).toMatchObject([{id:93}]);
   expect(await (await history('month=2027-01&before='+encodeURIComponent(Date.parse('2026-12-31T16:00:00Z')+':93'),{headers})).json())
     .toMatchObject([{id:92}]);
+  const calendarSummary=(date:string,span:'day'|'week')=>fetcher('http://localhost/life/calendar/summary?'+new URLSearchParams({date,span}),{headers});
+  const daySummary=await calendarSummary('2027-01-01','day');
+  expect(daySummary.status).toBe(200);
+  expect(await daySummary.json()).toEqual({ownerId:1,from:'2027-01-01',toExclusive:'2027-01-02',tasks:0,habits:0,minutes:61});
+  expect(await (await calendarSummary('2027-01-02','week')).json()).toMatchObject({from:'2026-12-28',toExclusive:'2027-01-04',minutes:61});
+  expect((await calendarSummary('2026-02-30','day')).status).toBe(400);
   sqlite.exec('DELETE FROM pomodoro_sessions WHERE id BETWEEN 91 AND 94; DELETE FROM users WHERE id=90');
   // Change visibility through the shared database without this isolate's cache
   // invalidation, as another Worker instance would do.

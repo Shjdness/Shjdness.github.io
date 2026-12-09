@@ -67,7 +67,7 @@ WEBHOOK_URL = "${WEBHOOK_URL}"
 mode = "smart"
 
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["30 19 * * *"]
 ${notesBackupBucket ? `[[r2_buckets]]
 binding = "NOTES_BACKUPS"
 bucket_name = "${notesBackupBucket}"` : ''}

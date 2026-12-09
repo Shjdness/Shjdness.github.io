@@ -134,9 +134,7 @@ function App() {
 
             <Route path="/appearance"><Redirect to="/life" /></Route>
 
-            <RouteMe path="/life" paddingClassName='mx-4'>
-              <PrivateLifePage section="life" />
-            </RouteMe>
+            <Route path="/life"><Redirect to="/life/todos" /></Route>
 
             <RouteMe path="/life/habits" paddingClassName='mx-4'><PrivateLifePage section="habits" /></RouteMe>
             <RouteMe path="/life/todos" paddingClassName='mx-4'><PrivateLifePage section="todos" /></RouteMe>
@@ -144,8 +142,9 @@ function App() {
             <RouteMe path="/life/plans" paddingClassName='mx-4'><PrivateLifePage section="plans" /></RouteMe>
             <RouteMe path="/life/check-in" paddingClassName='mx-4'><PrivateLifePage section="check-in" /></RouteMe>
             <RouteMe path="/life/calendar" paddingClassName='mx-4'><PrivateLifePage section="calendar" /></RouteMe>
-            <RouteMe path="/life/year" paddingClassName='mx-4'><PrivateLifePage section="year" /></RouteMe>
-            <RouteMe path="/life/focus-history" paddingClassName='mx-4'><PrivateLifePage section="focus-history" /></RouteMe>
+            <Route path="/life/year"><LegacyLifeCalendar /></Route>
+            <Route path="/life/focus-history"><LegacyLifeCalendar /></Route>
+            <RouteMe path="/life/data" paddingClassName='mx-4'><PrivateLifePage section="data" /></RouteMe>
             <RouteMe path="/life/pomodoro" paddingClassName='mx-4'><PrivateLifePage section="pomodoro" /></RouteMe>
             <Route path="/life/rss"><PrivateLifePage section="rss" /></Route>
 
@@ -227,6 +226,13 @@ function RouteWithIndex({ path, children }:
 }
 
 export default App
+
+function LegacyLifeCalendar() {
+  const query=new URLSearchParams(useSearch());
+  const month=query.get('month');
+  if(month&&/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return <Redirect to={'/life/calendar?month='+month}/>;
+  return <Redirect to="/life/calendar"/>;
+}
 
 function ArticleRedirect({view,tag}:{view:ArticleView;tag?:string}) {
   return <Redirect replace to={articleSince(useSearch(),view,tag)} />;

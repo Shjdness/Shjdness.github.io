@@ -10,6 +10,7 @@ import { runRequestContext } from '../utils/di';
 import { noteBodySegments } from '../utils/notes-workbook';
 import { NotesService } from './notes';
 import { NotesBackupService, runScheduledNoteBackup } from './notes-backup';
+import worker from '../_worker';
 import { TagService } from './tag';
 
 const longBody = '🙂 & <tag>\r\n'.repeat(1500);
@@ -139,7 +140,7 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         expect(await raw.prepare('SELECT title FROM feeds WHERE id=?').bind(copied.copies[0].id).first('title')).toBe('=1+1');
         await json('/notes-backups/settings',a,{automatic:true});
         const tick=Date.parse('2026-12-08T19:30:00Z');
-        await Promise.all([runScheduledNoteBackup(env,tick),runScheduledNoteBackup(env,tick)]);
+        await Promise.all([worker.scheduled({scheduledTime:tick} as Parameters<typeof worker.scheduled>[0],env,{} as Parameters<typeof worker.scheduled>[2]),runScheduledNoteBackup(env,tick)]);
         expect((await bucket.list({prefix:'notes-backup/v1/1/runs/'})).objects).toHaveLength(1);
         const before=(await bucket.list({prefix:'notes-backup/v1/1/files/'})).objects.length;
         await runScheduledNoteBackup(env,tick+86400_000);

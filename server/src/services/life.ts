@@ -7,6 +7,7 @@ import { roleForUser } from '../utils/roles';
 import { todoState } from '../utils/todo-state';
 import {createDailyPlan,updateDailyPlan,reorderDailyPlan,validPlanDay} from '../utils/daily-plans';
 import { lifeCalendarWindow, lifeOverviewWindow, validLifeDaySpan } from '../utils/life-date-range';
+import { reportQueries } from '../utils/report-data';
 
 const dayPattern = '^\\d{4}-\\d{2}-\\d{2}$';
 const monthPattern = '^\\d{4}-\\d{2}$';
@@ -32,6 +33,23 @@ export function LifeService() {
         .use(setup())
         .group('/life', group => group
             .get('/todo-capabilities', () => ({ version: 2 }))
+            .get('/calendar/summary', async ({uid,lifeAccess,set,query})=>{
+                if(!requireLife({uid,lifeAccess,set}))return 'Private Life access is required';
+                if(!validPlanDay(query.date)){set.status=400;return 'Invalid date';}
+                const day=86400000,offset=8*3600000;
+                const selected=Date.parse(query.date+'T00:00:00Z');
+                const weekly=query.span==='week';
+                const first=selected-(weekly?(new Date(selected).getUTCDay()+6)%7:0)*day;
+                const last=first+(weekly?7:1)*day;
+                const period={kind:weekly?'weekly':'daily',timezone:'Asia/Shanghai',
+                    fromDate:new Date(first).toISOString().slice(0,10),toDateExclusive:new Date(last).toISOString().slice(0,10),
+                    start:new Date(first-offset).toISOString(),end:new Date(last-offset).toISOString()} as const;
+                const raw=getEnv().DB;
+                const results=await raw.batch<Record<string,number>>(reportQueries(uid!,period).slice(0,3).map(item=>raw.prepare(item.sql).bind(...item.args)));
+                if(results.some(result=>!result.success||!result.results[0]))throw Error('Calendar totals unavailable');
+                const [todos,focus,habits]=results.map(result=>result.results[0]);
+                return {ownerId:uid,from:period.fromDate,toExclusive:period.toDateExclusive,tasks:todos.tasks,habits:habits.habits,minutes:focus.minutes};
+            },{query:t.Object({date:t.String({pattern:dayPattern}),span:t.Union([t.Literal('day'),t.Literal('week')])})})
             .get('/overview', async ({ uid, lifeAccess, set, query }) => {
                 if (!requireLife({ uid, lifeAccess, set })) return 'Private Life access is required';
                 const today = lifeOverviewWindow(query);
@@ -138,7 +156,7 @@ export function LifeService() {
                     return 'Invalid date range';
                 }
                 const [ownerHabits, logs, sessions, notes, basics] = await Promise.all([
-                    db.query.habits.findMany({ where: and(eq(habits.ownerId, uid!), eq(habits.active, 1)) }),
+                    db.query.habits.findMany({ where: eq(habits.ownerId, uid!) }),
                     db.query.habitLogs.findMany({ where: and(eq(habitLogs.ownerId, uid!), gte(habitLogs.date, range.firstDay), lte(habitLogs.date, range.lastDay)) }),
                     db.query.pomodoroSessions.findMany({ where: and(eq(pomodoroSessions.ownerId, uid!), gte(pomodoroSessions.startedAt, range.start), lt(pomodoroSessions.startedAt, range.end)), orderBy: [desc(pomodoroSessions.startedAt)], limit: 500 }),
                     db.query.lifeDailyNotes.findMany({ where: and(eq(lifeDailyNotes.ownerId, uid!), gte(lifeDailyNotes.date, range.firstDay), lte(lifeDailyNotes.date, range.lastDay)) }),

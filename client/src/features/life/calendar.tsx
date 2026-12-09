@@ -2,16 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link,useLocation,useSearch } from 'wouter';
 import { accountIdFromToken, getCached, getSyncQueue, setCached } from '../../data/local-first';
 import { getCookie } from 'typescript-cookie';
-import { addDays, CLOUD_REFRESH_EVENT, isoDay, isoDayParam, lifeApi, shanghaiDay, type CalendarData, type DailyBasic, type DailyNote, type Habit, type Log, type PomodoroSession, type RssActivity } from './model';
+import { CLOUD_REFRESH_EVENT, isoDayParam, lifeApi, shanghaiDay, type CalendarData, type DailyBasic, type DailyNote, type Habit, type Log, type PomodoroSession } from './model';
 import { mergePendingBasicDays, mergePendingHabitData } from './sync';
 import { LifeLayout } from './layout';
+import { useTodos } from './todos';
 
-export function CalendarView({ year }: { year: boolean }) {
-  return year ? <YearView /> : <MonthView />;
-}
-
-function MonthView() {
+export function CalendarView() {
   const [,navigate]=useLocation();
+  const {items:todos}=useTodos();
   const query=new URLSearchParams(useSearch());
   const requestMonth=query.get('month')??'';
   const requestedDate=isoDayParam(query.get('date'));
@@ -65,7 +63,7 @@ function MonthView() {
         const sessions = [...data.sessions];
         for (const queued of queue.filter(item => item.entity === 'pomodoro' && item.action === 'create')) {
           const payload = queued.payload as { startedAt: string; endedAt: string; focusMinutes: number; roundIndex: number; completed: boolean; taskName?: string; completedEarly?: boolean };
-          if (payload.startedAt.startsWith(month) && !sessions.some(value => new Date(value.startedAt).toISOString() === new Date(payload.startedAt).toISOString())) {
+          if (shanghaiDayOf(payload.startedAt).startsWith(month) && !sessions.some(value => new Date(value.startedAt).toISOString() === new Date(payload.startedAt).toISOString())) {
             sessions.push({ ...payload, id: -(queued.id || Date.now()), startedAt: new Date(payload.startedAt), endedAt: new Date(payload.endedAt), completed: Number(payload.completed), completedEarly: Number(Boolean(payload.completedEarly)) });
           }
         }
@@ -79,47 +77,88 @@ function MonthView() {
     window.addEventListener(CLOUD_REFRESH_EVENT, load);
     return () => { active = false; window.removeEventListener(CLOUD_REFRESH_EVENT, load); };
   }, [month]);
-  const activeHabits = habits.filter(habit => habit.active);
-  const activeHabitIds = new Set(activeHabits.map(habit => habit.id));
-  const first = new Date(`${month}-01T00:00:00`); const dayCount = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(); const blanks = (first.getDay() + 6) % 7; const days = Array.from({ length: dayCount }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`); const done = (date: string) => logs.filter(log => log.date === date && log.completed && activeHabitIds.has(log.habitId) && (!focused || log.habitId === focused)).length; const focusFor = (date: string) => sessions.filter(session => new Date(new Date(session.startedAt).getTime()+8*3600000).toISOString().slice(0,10) === date && session.completed); const chosenSessions = focusFor(selected); const chosenLogs = logs.filter(log => log.date === selected && log.completed && activeHabitIds.has(log.habitId));
-  const chosenNote = notes.find(note => note.date === selected);
-  return <LifeLayout section="calendar" title="日历"><div className="calendar-tools"><input type="month" value={month} onChange={e => { if (e.target.value) selectDay(`${e.target.value}-01`); }} /><select value={focused || ''} onChange={e => setFocused(e.target.value ? Number(e.target.value) : null)}><option value="">全部习惯</option>{activeHabits.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select><Link className="life-link" href="/life/year">年度活动</Link></div><div className="calendar-weekdays">{['一','二','三','四','五','六','日'].map(day => <span key={day}>{day}</span>)}</div><div className="calendar-grid">{Array.from({ length: blanks }, (_, i) => <span key={`blank-${i}`} />)}{days.map(date => <button key={date} onClick={() => selectDay(date)} aria-pressed={selected === date} className={`calendar-day ${done(date) ? 'done' : focused && date <= today ? 'missed' : ''} ${selected === date ? 'selected' : ''}`}><b>{Number(date.slice(-2))}</b><span>{done(date) ? `${done(date)} 项习惯` : ''}{notes.some(note => note.date === date && note.content) ? ' · 便签' : ''}{basics.some(item => item.date === date) ? ' · 安排' : ''}</span><em>{focusFor(date).length ? `${focusFor(date).length} 🍅` : ''}</em></button>)}</div><section className="calendar-detail"><h2>{new Date(`${selected}T00:00:00`).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })}</h2>{chosenNote?.content && <p className="calendar-note">{chosenNote.content}</p>}<Link href={`/life/habits?note=${selected}`}>编辑当天便签</Link><div><article><strong>每日三件事</strong>{basics.filter(item => item.date === selected).map(item => <p key={item.id}>{item.completed ? "✓" : "○"} {item.content}</p>)}<Link href={`/life/todos?date=${selected}`}>安排这一天</Link></article><article><strong>习惯</strong>{chosenLogs.length ? chosenLogs.map(log => <p key={log.habitId}>✓ {activeHabits.find(h => h.id === log.habitId)?.name}</p>) : <p>没有完成记录</p>}</article><article><strong>专注</strong><p>{chosenSessions.length} 轮 · {chosenSessions.reduce((sum, item) => sum + item.focusMinutes, 0)} 分钟</p>{chosenSessions.map(item => <p key={item.id}>{new Date(item.startedAt).toLocaleTimeString('zh-CN', { timeZone:'Asia/Shanghai', hour: '2-digit', minute: '2-digit' })} — {new Date(item.endedAt).toLocaleTimeString('zh-CN', { timeZone:'Asia/Shanghai', hour: '2-digit', minute: '2-digit' })}</p>)}</article></div></section></LifeLayout>;
+  const first=new Date(month+'-01T00:00:00Z');
+  const offset=(first.getUTCDay()+6)%7;
+  const end=new Date(first);end.setUTCMonth(end.getUTCMonth()+1);
+  const dayCount=(end.getTime()-first.getTime())/86400000;
+  const days=Array.from({length:dayCount},(_,index)=>month+'-'+String(index+1).padStart(2,'0'));
+  const names=new Map(habits.map(habit=>[habit.id,habit.name]));
+  const taskById=new Map(todos.map(todo=>[todo.id,todo]));
+  const chosenNote=notes.find(note=>note.date===selected);
+  const dateOf=(value?:Date|string|null)=>value?shanghaiDayOf(value):'';
+  const chosenSessions=sessions.filter(session=>session.completed&&dateOf(session.startedAt)===selected);
+  const chosenLogs=logs.filter(log=>log.date===selected&&log.completed&&(!focused||focused===log.habitId));
+  const completed=todos.filter(todo=>todo.type==='task'&&todo.completed&&dateOf(todo.completedAt)===selected);
+  const selectedPlans=basics.filter(item=>item.date===selected);
+  const plannedIds=new Set(selectedPlans.flatMap(item=>item.todoId?[item.todoId]:[]));
+  const showTime=(value:Date|string)=>new Date(value).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false});
+  return <LifeLayout section="calendar" title="日历">
+    <div className="calendar-tools">
+      <label>月份 <input type="month" value={month} onChange={event=>{if(event.target.value)selectDay(event.target.value+'-01');}}/></label>
+      <select aria-label="筛选习惯" value={focused??''} onChange={event=>setFocused(Number(event.target.value)||null)}>
+        <option value="">全部习惯</option>{habits.map(habit=><option key={habit.id} value={habit.id}>{habit.name}{habit.active?'':'（已停用）'}</option>)}
+      </select>
+      <Link href="/life/plans">周期计划</Link>
+    </div>
+    <div className="calendar-weekdays">{['一','二','三','四','五','六','日'].map(day=><span key={day}>{day}</span>)}</div>
+    <div className="calendar-grid">
+      {Array.from({length:offset},(_,index)=><span key={index}/>)}
+      {days.map(date=>{
+        const count=logs.filter(log=>log.date===date&&log.completed&&(!focused||focused===log.habitId)).length;
+        const hasTasks=basics.some(item=>item.date===date)||todos.some(todo=>todo.type==='task'&&todo.completed&&dateOf(todo.completedAt)===date);
+        const focus=sessions.some(session=>session.completed&&dateOf(session.startedAt)===date);
+        return <button key={date} type="button" onClick={()=>selectDay(date)} aria-pressed={selected===date}
+          className={`calendar-day ${count?'done':''} ${selected===date?'selected':''}`}>
+          <b>{Number(date.slice(-2))}</b><span>{count?count+' 项习惯':''}{hasTasks?' · 待办':''}</span><em>{focus?'专注':''}</em>
+        </button>;
+      })}
+    </div>
+    <section className="calendar-detail">
+      <h2>{new Date(selected+'T12:00:00+08:00').toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'})}</h2>
+      {chosenNote?.content&&<p className="calendar-note">{chosenNote.content}</p>}
+      <nav className="workspace-filters"><Link href={'/life/todos?date='+selected}>安排这一天</Link><Link href={'/life/habits?note='+selected}>查看打卡与便签</Link></nav>
+      <div>
+        <article><strong>安排与完成</strong>
+          {selectedPlans.map(item=>{const todo=item.todoId?taskById.get(item.todoId):undefined;return <p key={item.id}>
+            {Boolean(todo?.completed??item.completed)?'✓':'○'} {todo?.content??item.content}
+          </p>;})}
+          {completed.filter(todo=>!plannedIds.has(todo.id)).map(todo=><p key={todo.id}>✓ {todo.content}</p>)}
+          {!selectedPlans.length&&!completed.length&&<p>暂无待办记录</p>}
+        </article>
+        <article><strong>习惯</strong>{chosenLogs.length?chosenLogs.map(log=><p key={log.habitId}>✓ {names.get(log.habitId)??'历史习惯'}</p>):<p>暂无打卡记录</p>}</article>
+        <article><strong>专注</strong><p>{chosenSessions.length} 轮 · {chosenSessions.reduce((sum,item)=>sum+item.focusMinutes,0)} 分钟</p>
+          {chosenSessions.map(item=><p key={item.id}>{item.taskName||'专注'} · {showTime(item.startedAt)}–{showTime(item.endedAt)} · {item.focusMinutes} 分钟</p>)}
+        </article>
+      </div>
+    </section>
+    <CalendarSummary key={selected} date={selected}/>
+  </LifeLayout>;
 }
 
-type YearSnapshot = { activity: Record<string, number>; habits: Array<{ id: number; name: string }>; logs: Log[]; sessions: PomodoroSession[]; rss: RssActivity[]; basics: DailyBasic[] };
-function YearView() {
-  const [year, setYear] = useState(new Date().getFullYear()); const [snapshot, setSnapshot] = useState<YearSnapshot>({ activity: {}, habits: [], logs: [], sessions: [], rss: [], basics: [] });
-  useEffect(() => {
-    const key = `life:year:v2:${year}`;
-    let version = 0, active = true;
-    const load = async () => {
-      const token = getCookie('token'), ownerId = accountIdFromToken(token);
-      const request = ++version;
-      const current = () => active && version === request && getCookie('token') === token;
-      if (!ownerId) return;
-      try {
-        const cached = await getCached<YearSnapshot>(key, ownerId);
-        if (!current()) return;
-        if (cached) setSnapshot(cached.value);
-        const start = new Date(year, 0, 1), end = new Date(year + 1, 0, 1);
-        const query = new URLSearchParams({ year: String(year), start: start.toISOString(), end: end.toISOString() });
-        const data = await lifeApi<Omit<YearSnapshot, 'activity'>>(`/life/year?${query}`);
-        if (!current() || !Array.isArray(data?.logs)) return;
-        const activity: Record<string, number> = {}; const logs = data.logs as Log[]; const sessions = data.sessions as PomodoroSession[]; const rss = data.rss as RssActivity[]; const basics = (data.basics || []) as DailyBasic[];
-        logs.forEach(log => { if (log.completed) activity[log.date] = (activity[log.date] || 0) + 1; });
-        sessions.forEach(session => { if (session.completed) { const date = isoDay(new Date(session.startedAt)); activity[date] = (activity[date] || 0) + 1; } });
-        rss.forEach(item => { [item.readAt, item.starredAt].forEach(value => { if (value) { const date = isoDay(new Date(value)); activity[date] = (activity[date] || 0) + 1; } }); });
-        basics.forEach(item => { if (item.completed) activity[item.date] = (activity[item.date] || 0) + 1; });
-        const next = { activity, habits: data.habits || [], logs, sessions, rss, basics }; setSnapshot(next); await setCached(key, next, ownerId);
-      } catch { /* Keep the cached year when the cloud is unavailable. */ }
-    };
-    void load();
-    window.addEventListener(CLOUD_REFRESH_EVENT, load);
-    return () => { active = false; window.removeEventListener(CLOUD_REFRESH_EVENT, load); };
-  }, [year]);
-  const start = new Date(year, 0, 1); const cells = Array.from({ length: 371 }, (_, index) => { const date = addDays(start, index - ((start.getDay() + 6) % 7)); return date.getFullYear() === year ? isoDay(date) : ''; });
-  const completedLogs = snapshot.logs.filter(log => log.completed); const completedSessions = snapshot.sessions.filter(session => session.completed); const completedBasics = snapshot.basics.filter(item => item.completed);
-  const habitCounts = new Map<number, number>(); completedLogs.forEach(log => habitCounts.set(log.habitId, (habitCounts.get(log.habitId) || 0) + 1)); const stable = [...habitCounts.entries()].sort((a, b) => b[1] - a[1])[0];
-  const monthly = Array.from({ length: 12 }, (_, month) => { const prefix = `${year}-${String(month + 1).padStart(2, '0')}`; return Object.entries(snapshot.activity).filter(([date]) => date.startsWith(prefix)).reduce((sum, [, count]) => sum + count, 0); }); const maxMonth = Math.max(1, ...monthly);
-  return <LifeLayout section="year" title="年度活动"><div className="year-tools"><button onClick={() => setYear(year - 1)}>← {year - 1}</button><strong>{year}</strong><button onClick={() => setYear(year + 1)}>{year + 1} →</button></div><section className="year-overview"><article><small>HABIT</small><strong>{completedLogs.length}</strong><span>{stable ? `最稳定：${snapshot.habits.find(item => item.id === stable[0])?.name || '习惯'} · ${stable[1]} 次` : '尚无完成记录'}</span></article><article><small>FOCUS</small><strong>{completedSessions.reduce((sum, item) => sum + item.focusMinutes, 0)} min</strong><span>{completedSessions.length} 轮专注</span></article><article><small>RSS</small><strong>{snapshot.rss.filter(item => item.readAt).length}</strong><span>{snapshot.rss.filter(item => item.starredAt).length} 次收藏</span></article><article><small>TODAY</small><strong>{new Set(completedBasics.map(item => item.date)).size}</strong><span>{completedBasics.length} 件基础事项</span></article></section><section className="year-heatmap"><header><strong>Life Heatmap</strong><span>{Object.keys(snapshot.activity).length} 个有记录的日子</span></header><div className="life-year-grid">{cells.map((date, index) => <span key={`${date}-${index}`} className={!date ? 'empty' : `level-${Math.min(4, snapshot.activity[date] || 0)}`} title={date ? `${date} · ${snapshot.activity[date] || 0} 条记录` : ''} />)}</div></section><section className="monthly-strip"><header><strong>月份</strong><span>点击进入当月日历</span></header>{monthly.map((value, index) => <Link key={index} href={`/life/calendar?month=${year}-${String(index + 1).padStart(2, '0')}`}><b>{String(index + 1).padStart(2, '0')}</b><i><span style={{ width: `${Math.max(4, value / maxMonth * 100)}%` }} /></i><em>{value}</em></Link>)}</section></LifeLayout>;
+function shanghaiDayOf(value:Date|string) {
+  const stamp=new Date(value).getTime();
+  return Number.isFinite(stamp)?new Date(stamp+8*3600000).toISOString().slice(0,10):'';
+}
+
+function CalendarSummary({date}:{date:string}) {
+  const [span,setSpan]=useState<'day'|'week'>();
+  const [summary,setSummary]=useState<{from:string;toExclusive:string;tasks:number;habits:number;minutes:number}>();
+  const [error,setError]=useState(false);
+  const [attempt,retry]=useState(0);
+  useEffect(()=>{
+    if(!span)return;
+    setSummary(undefined);setError(false);
+    const token=getCookie('token'),owner=accountIdFromToken(token),controller=new AbortController();
+    void lifeApi<NonNullable<typeof summary>&{ownerId:number}>('/life/calendar/summary?'+new URLSearchParams({date,span}),{signal:controller.signal})
+      .then(data=>{if(!controller.signal.aborted&&getCookie('token')===token&&data.ownerId===owner)setSummary(data);})
+      .catch(()=>{if(!controller.signal.aborted&&getCookie('token')===token)setError(true);});
+    return ()=>controller.abort();
+  },[date,span,attempt]);
+  return <details className="workspace-details"><summary>按日或周查看统计</summary>
+    <div className="workspace-filters"><button type="button" aria-pressed={span==='day'} onClick={()=>setSpan('day')}>这一天</button>
+      <button type="button" aria-pressed={span==='week'} onClick={()=>setSpan('week')}>所在周</button></div>
+    {error?<p role="alert">暂时无法读取已同步统计。<button type="button" onClick={()=>retry(value=>value+1)}>重试</button></p>
+      :summary?<p>已同步 · {summary.from}{span==='week'?' 起七天':''} · 待办完成 {summary.tasks} 项 · 习惯 {summary.habits} 次 · 专注 {summary.minutes} 分钟</p>
+      :span&&<p role="status">正在汇总已同步记录…</p>}
+  </details>;
 }

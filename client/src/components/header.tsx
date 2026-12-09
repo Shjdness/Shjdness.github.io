@@ -7,10 +7,9 @@ import { Profile, ProfileContext } from "../state/profile";
 import { IconSmall } from "./icon";
 import { Padding } from "./padding";
 import { usePomodoro } from "../state/pomodoro";
-import { useMobileViewport } from "../hooks/useMobileViewport";
 import { AppearanceButton } from './appearance';
-import { lifeArea } from '../features/life/workspace';
-import type { LifeSection } from '../features/life/model';
+import { mayAccessLife } from '../features/life/model';
+import '../styles/workspaces.css';
 
 
 export function Header({ children }: { children?: React.ReactNode }) {
@@ -42,22 +41,19 @@ function NavItem({ title, selected, href, when = true, mobile = true }: { title:
 
 export function SpaceSwitch({ onClick }: { onClick?: () => void }) {
     const [location] = useLocation();
-    const mobile=useMobileViewport();
     return <nav className="space-switch" aria-label="网站空间">
         <Link href="/blog/articles" aria-current={location.startsWith('/blog') ? 'page' : undefined} onClick={onClick}>Blog</Link>
-        <Link href={mobile?'/life/todos':'/life'} aria-current={location.startsWith('/life') ? 'page' : undefined} onClick={onClick}>Life</Link>
+        <Link href="/life/todos" aria-current={location.startsWith('/life') ? 'page' : undefined} onClick={onClick}>Life</Link>
     </nav>;
 }
 
 function NavBar() {
     const profile = useContext(ProfileContext);
     const [location] = useLocation();
-    const mobile=useMobileViewport();
     const isBlog = location.startsWith('/blog');
     const isLife = location.startsWith('/life');
     const inNotes=/^\/blog\/(?:notes|drafts|writing|diary|memos)(?:\/|$)/.test(location);
-    const section=(location.split('/')[2]||'life') as LifeSection;
-    const area=lifeArea(section);
+    const section=location.split('/')[2]||'todos';
     return (
         <>
             {!isBlog && !isLife && <NavItem title="首页" selected={location === "/"} href="/" />}
@@ -66,12 +62,9 @@ function NavBar() {
                 <NavItem when={profile?.canWrite === true} title="笔记" selected={inNotes} href="/blog/notes" />
             </>}
             {isLife && <>
-                {mobile?<><NavItem title="待办" selected={section==='todos'||section==='life'} href="/life/todos" />
-                    <NavItem title="习惯" selected={section==='habits'||section==='check-in'} href="/life/habits" />
-                    <NavItem title="日历" selected={['calendar','year','plans'].includes(section)} href="/life/calendar" /></>
-                    :<><NavItem mobile={false} title="今天" selected={area==='today'} href="/life" />
-                       <NavItem mobile={false} title="计划" selected={area==='plan'} href="/life/todos" />
-                       <NavItem mobile={false} title="回顾" selected={area==='review'} href={profile?.role==='owner'?'/life/reports':'/life/year'} /></>}
+                <NavItem title="待办" selected={section==='todos'||section==='pomodoro'} href="/life/todos" />
+                <NavItem title="习惯" selected={section==='habits'} href="/life/habits" />
+                <NavItem title="日历" selected={['calendar','plans','reports','focus-history','check-in','year'].includes(section)} href="/life/calendar" />
                 <NavItem title="RSS" selected={location === '/life/rss'} href="/life/rss" />
             </>}
         </>
@@ -107,7 +100,13 @@ function UserAvatar({ className, profile, onClose }: { className?: string, profi
 
     return (<div className={className + " flex flex-row items-center gap-2"}>
         {profile && <LocalClock />}
-        {profile?.avatar ? <>
+        {profile && mayAccessLife(profile.role) ? <details className="site-account-menu" onBlur={event=>{
+            if(!event.currentTarget.contains(event.relatedTarget))event.currentTarget.open=false;
+        }}>
+            <summary aria-label="账号菜单">{profile.avatar?<img src={profile.avatar} alt="" />:<i className="ri-user-line" aria-hidden="true" />}</summary>
+            <div><Link href="/life/data" onClick={event=>event.currentTarget.closest('details')?.removeAttribute('open')}>数据与备份</Link>
+            <button type="button" onClick={()=>{removeCookie('token');localStorage.removeItem('shjdshy-life-profile');window.location.reload();}}>退出登录</button></div>
+        </details> : profile?.avatar ? <>
             <div className="w-8 relative">
                 <img src={profile.avatar} alt="Avatar" className="w-8 h-8 rounded-full border" />
                 <div className="z-50 absolute left-0 top-0 w-10 h-8 opacity-0 hover:opacity-100 duration-300">

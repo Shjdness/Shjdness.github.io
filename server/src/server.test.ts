@@ -15,6 +15,20 @@ const call=(service:ReturnType<typeof app>,request:Request)=>runRequestContext(e
 
 afterEach(()=>vi.unstubAllGlobals());
 describe('framework upgrade compatibility and security boundary',()=>{
+  it('retires Life report and check-in writes at the production boundary before provider, database or body access',async()=>{
+    const prepare=vi.fn(()=>{throw Error('No database access for retired routes');});
+    const fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);
+    const token=await new SignJWT({id:1}).setProtectedHeader({alg:'HS256'}).sign(new TextEncoder().encode(env.JWT_SECRET));
+    for(const path of ['/life/reports/automation','/life/reports/history/1/analysis','/life/reports/mail/verification',
+      '/life/reports/selected-ai','/life/checkins/2026-12-09','/life/reports%2Fmail%2Fenabled']){
+      const response=await worker.fetch(new Request('https://api.invalid'+path,{method:'POST',body:'{',
+        headers:{Origin:env.FRONTEND_URL,Authorization:'Bearer '+token,'Content-Type':'application/json'}}),{...env,DB:{prepare}});
+      expect(response.status,path).toBe(410);
+      expect(response.headers.get('access-control-allow-origin')).toBe(env.FRONTEND_URL);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+    }
+    expect(prepare).not.toHaveBeenCalled();expect(fetcher).not.toHaveBeenCalled();
+  });
   it('retains private-route guards and authorizes before upload parsing',async()=>{
     const service=make();
     for(const path of ['/life/todos','/life/backup','/user/profile']) {
@@ -49,7 +63,7 @@ describe('framework upgrade compatibility and security boundary',()=>{
     for (const [path,status] of [
       ['/life/todos',403], ['/habit',403], ['/rss/storage',403], ['/feed?type=draft',403],
       ['/tag/options?scope=diary',403], ['/tag?kind=memo',200], ['/config/server',401],
-      ['/life/backup?version=5',403], ['/life/reports/mail',403], ['/life/todo-capabilities',200],
+      ['/life/backup?version=5',403], ['/life/reports/mail',403], ['/life/checkins',403], ['/life/calendar/summary?date=2026-12-09&span=week',403], ['/life/todo-capabilities',200],
     ] as const) {
       const response = await worker.fetch(new Request('http://localhost'+path),workerEnv);
       expect(response.status,path).toBe(status);

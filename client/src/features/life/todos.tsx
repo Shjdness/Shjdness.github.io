@@ -1,18 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { getCookie } from 'typescript-cookie';
 import { accountIdFromToken, enqueueMutation, getCached, getSyncQueue, setCached } from '../../data/local-first';
 import { usePomodoro } from '../../state/pomodoro';
-import { useMobileViewport } from '../../hooks/useMobileViewport';
 import { LifeLayout } from './layout';
 import {DailyBasicsPlanner} from './daily-planner';
-import { CLOUD_REFRESH_EVENT, isoDayParam, readLifeTodos, type LifeTodo, type TodoType } from './model';
-import { ACTION_WINDOW_MS, countdown, TODO_COLUMNS, todoColumn, todosInColumn } from './todo-workspace';
+import { CLOUD_REFRESH_EVENT, isoDayParam, readLifeTodos, shanghaiDay, type LifeTodo, type TodoType } from './model';
+import { ACTION_WINDOW_MS, TODO_COLUMNS, todoColumn, todosInColumn, todoTime } from './todo-workspace';
 
 type Patch = { content?: string; type?: TodoType; completed?: boolean; deadlineAt?: string | null; completedAt?: string | null; sortOrder?: number };
 const CACHE_KEY = 'life:todos';
 
-function useTodos() {
+export function useTodos() {
   const [items, setItems] = useState<LifeTodo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -111,97 +110,87 @@ function useTodos() {
   };
   return { items, loading, error, retry: () => void drain(), add, update, move, remove, reorder };
 }
-type TodoStore = ReturnType<typeof useTodos>;
+export type TodoStore = ReturnType<typeof useTodos>;
 
-function useMinuteClock() {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const refresh = () => setNow(Date.now());
-    const timer = window.setInterval(refresh, 60000);
-    document.addEventListener('visibilitychange', refresh);
-    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
-  }, []);
-  return now;
-}
-function SaveError({ store }: { store: TodoStore }) {
-  return store.error ? <p className="todo-save-error" role="alert">{store.error}<button onClick={store.retry}>重试保存</button></p> : null;
-}
-function AddTodo({ type, store, compact = false }: { type: TodoType; store: TodoStore; compact?: boolean }) {
-  const [value, setValue] = useState('');
-  const column = TODO_COLUMNS.find(item => item.type === type)!;
-  return <form className={compact ? 'todo-compose todo-compact-compose' : 'todo-column-compose'} onSubmit={event => { event.preventDefault(); if (value.trim()) { store.add(value, type); setValue(''); } }}>
-    {compact ? <input aria-label="新增待办" value={value} maxLength={500} placeholder="下一件要推进的事" onChange={event => setValue(event.target.value)} />
-      : <textarea aria-label={`新增${column.title}`} value={value} maxLength={500} rows={2} placeholder={column.placeholder} onChange={event => setValue(event.target.value)} />}
-    <button disabled={!value.trim()}>{type === 'success' ? '记下成功' : '添加'}</button>
-  </form>;
+function AddTodo({store,onAdd}:{store:TodoStore;onAdd:()=>void}) {
+  const [value,setValue]=useState('');
+  return <form className="todo-compose todo-compact-compose" onSubmit={event=>{
+    event.preventDefault();if(value.trim()){store.add(value,'task');setValue('');onAdd();}
+  }}><input aria-label="新增待办" value={value} maxLength={500} placeholder="新增待办" onChange={event=>setValue(event.target.value)} />
+    <button disabled={!value.trim()}>添加</button></form>;
 }
 
-function TodoEntry({ item, store, now, compact = false }: { item: LifeTodo; store: TodoStore; now: number; compact?: boolean }) {
-  const [draft, setDraft] = useState(item.content);
-  const field = useRef<HTMLTextAreaElement>(null);
-  const [, navigate] = useLocation();
-  const { timer, setTimer } = usePomodoro();
-  const column = todoColumn(item);
-  const clock = countdown(item, now);
-  useEffect(() => setDraft(item.content), [item.content]);
-  useLayoutEffect(() => { if (field.current) { field.current.style.height = 'auto'; field.current.style.height = `${field.current.scrollHeight}px`; } }, [draft]);
-  const focus = () => {
-    setTimer(current => ({ ...current, taskName: item.content.slice(0, 160), todoId: item.id, todoClientKey: item.clientKey || undefined }));
-    navigate('/life/pomodoro');
+function TodoEntry({item,store}:{item:LifeTodo;store:TodoStore}) {
+  const [draft,setDraft]=useState(item.content);
+  const [,navigate]=useLocation();
+  const {timer,setTimer,start}=usePomodoro();
+  const column=todoColumn(item);
+  const due=item.deadlineAt?new Date(item.deadlineAt):null;
+  useEffect(()=>setDraft(item.content),[item.content]);
+  const focus=()=>{
+    setTimer(current=>({...current,taskName:item.content.slice(0,160),todoId:item.id,todoClientKey:item.clientKey||undefined}));
+    start();navigate('/life/pomodoro');
   };
-  const complete = () => store.update(item, { completed: true, completedAt: new Date().toISOString() });
-  const successDate = item.completedAt || item.updatedAt || item.createdAt;
-  return <article className={`todo-entry todo-entry--${column}`}>
-    {column === 'task' && <div className={`todo-deadline ${clock.level}`} title={clock.deadline ? `截止 ${clock.deadline}` : undefined}><strong>{clock.label}</strong>{clock.deadline && <small>截止 {clock.deadline}</small>}</div>}
-    {column === 'success' && <p className="todo-record-date">{item.type === 'success' ? '主动记录' : '完成事项'}{successDate && ` · ${new Date(successDate).toLocaleDateString('zh-CN')}`}</p>}
-    <textarea ref={field} value={draft} maxLength={500} rows={2} aria-label="清单内容" onChange={event => setDraft(event.target.value)} onBlur={() => { const content = draft.trim(); if (!content) setDraft(item.content); else if (content !== item.content) store.update(item, { content }); }} />
-    <div className="todo-entry-actions">
-      {column === 'task' && <><button className="todo-primary" onClick={complete}>完成</button><button className="mobile-secondary" onClick={focus} disabled={Boolean(timer.startedAt) || timer.mode === 'break'}>专注{item.focusMinutes ? ` · ${item.focusMinutes} 分` : ''}</button>{clock.level === 'expired' && <button onClick={() => store.update(item, { deadlineAt: new Date(Date.now() + ACTION_WINDOW_MS).toISOString() })}>重新安排 72h</button>}</>}
-      {column === 'learn' && <button className="todo-primary" onClick={() => store.move(item, 'task')}>开始 72 小时</button>}
-      {column === 'success' && item.type !== 'success' && <button onClick={() => store.update(item, { completed: false, completedAt: null })}>撤销完成</button>}
-      {column === 'daily' && <><button onClick={() => store.reorder(item, -1)} aria-label="上移每日执行项目">↑ 上移</button><button onClick={() => store.reorder(item, 1)} aria-label="下移每日执行项目">↓ 下移</button></>}
-      {!compact && <select aria-label="移动清单项目" value="" onChange={event => store.move(item, event.target.value as TodoType)}><option value="" disabled>移动到…</option>{TODO_COLUMNS.filter(value => value.type !== column).map(value => <option key={value.type} value={value.type}>{value.title}</option>)}</select>}
-      <button className="todo-delete" onClick={() => store.remove(item)} aria-label="删除清单项目">删除</button>
+  const updateTitle=()=>{const content=draft.trim();if(!content)setDraft(item.content);else if(content!==item.content)store.update(item,{content});};
+  return <article className="life-task-row">
+    <div className="life-task-line">
+      {item.type==='task'&&<button type="button" aria-label={item.completed?'撤销完成：'+item.content:'完成：'+item.content} aria-pressed={Boolean(item.completed)}
+        onClick={()=>store.update(item,{completed:!item.completed,completedAt:item.completed?null:new Date().toISOString()})}>{item.completed?'✓':'○'}</button>}
+      <span>{item.content}</span>
+      {due&&column==='task'&&<time dateTime={due.toISOString()} className={due.getTime()<Date.now()?'life-task-overdue':undefined}>
+        {due.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}
+      </time>}
     </div>
+    <details className="life-task-actions"><summary aria-label={'操作：'+item.content}>操作</summary>
+      <label>内容 <textarea value={draft} maxLength={500} rows={2} onChange={event=>setDraft(event.target.value)} onBlur={updateTitle}/></label>
+      {column==='task'&&<><label>截止日期 <input type="date" defaultValue={due?.toISOString()?new Date(due.getTime()+8*3600000).toISOString().slice(0,10):undefined}
+        onChange={event=>{const day=isoDayParam(event.target.value);if(day)store.update(item,{deadlineAt:new Date(day+'T23:59:59+08:00').toISOString()});}} /></label>
+        {item.id>0&&<Link href={'/life/todos?schedule='+item.id}>安排三件事</Link>}
+        <button type="button" onClick={focus} disabled={Boolean(timer.startedAt)||timer.mode==='break'}>开始专注</button></>}
+      {column==='learn'&&<button type="button" onClick={()=>store.move(item,'task')}>转为待办</button>}
+      {column==='success'&&item.type!=='success'&&item.type!=='task'&&<button type="button" onClick={()=>store.update(item,{completed:false,completedAt:null})}>撤销完成</button>}
+      {column==='daily'&&<><button type="button" onClick={()=>store.reorder(item,-1)}>上移</button><button type="button" onClick={()=>store.reorder(item,1)}>下移</button></>}
+      <label>转移到 <select value="" onChange={event=>store.move(item,event.target.value as TodoType)}><option value="" disabled>选择分类</option>{TODO_COLUMNS.filter(value=>value.type!==column).map(value=><option key={value.type} value={value.type}>{value.title}</option>)}</select></label>
+      <button type="button" className="life-task-overdue" onClick={()=>store.remove(item)}>删除</button>
+    </details>
   </article>;
 }
 
-export function TodoBoard() {
-  const store = useTodos();
-  const now = useMinuteClock();
-  const items = todosInColumn(store.items, 'task');
-  return <div className="todo-compact"><SaveError store={store} /><div className="todo-entries">{items.slice(0,5).map(item => <TodoEntry key={item.id} item={item} store={store} now={now} compact />)}</div>{!items.length && <p className="todo-empty">{store.loading ? '正在读取清单…' : '暂无待办'}</p>}</div>;
-}
-
 export function TodoView() {
-  const store = useTodos();
-  const now = useMinuteClock();
-  const mobile=useMobileViewport();
+  const store=useTodos();
+  const [,navigate]=useLocation();
   const params=new URLSearchParams(useSearch());
-  const validDate = isoDayParam(params.get('date'));
-  const fromPlan=/^[1-9]\d{0,14}$/.test(params.get('plan')??'')?params.get('plan')!:undefined;
-  const task=/^[1-9]\d{0,14}$/.test(params.get('todo')??'')?Number(params.get('todo')):undefined;
-  const [showOther, setShowOther] = useState(false);
-  const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<Partial<Record<TodoType, boolean>>>({});
-  return <LifeLayout section="todos" title="待办与记录">
-    {(mobile||validDate||fromPlan)&&<DailyBasicsPlanner key={fromPlan??''} initialDate={validDate} fromPlan={fromPlan} />}
-    <div className="todo-workspace">
-      <SaveError store={store} />
-      <div className="todo-workspace-tools"><input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索全部清单" aria-label="搜索全部清单" /><button type="button" aria-expanded={showOther || Boolean(query.trim())} onClick={() => setShowOther(open => !open)} disabled={Boolean(query.trim())}>构想、成功与每日执行</button>{!mobile&&!validDate&&!fromPlan&&<Link href="/life">安排三件事</Link>}</div>
-      <div className="todo-columns">{TODO_COLUMNS.filter(column => column.type === 'task' || showOther || query.trim()).map(column => {
-        const items = todosInColumn(store.items, column.type, query).filter(item=>!task||item.id===task);
-        const searching = Boolean(query.trim());
-        const showingAll = searching || Boolean(expanded[column.type]);
-        const visible = showingAll ? items : items.slice(0, 5);
-        return <section key={column.type} className={`todo-column todo-column--${column.type}`} data-expanded={showingAll}>
-          <header><div><h2>{column.title}</h2><span>{todosInColumn(store.items, column.type).length}</span></div></header>
-          <AddTodo type={column.type} store={store} />
-          <div className="todo-entries" id={`todo-list-${column.type}`}>{visible.map(item => <TodoEntry key={item.id} item={item} store={store} now={now} />)}</div>
-          {!searching && items.length > 5 && <button type="button" className="todo-show-all" aria-controls={`todo-list-${column.type}`} aria-expanded={showingAll} onClick={() => setExpanded(current => ({...current, [column.type]: !current[column.type]}))}>{showingAll ? '收起' : `查看全部 ${items.length} 条`}</button>}
-          {!items.length && <p className="todo-empty">{store.loading ? '正在读取…' : query ? '没有匹配内容' : '暂无记录'}</p>}
-        </section>;
-      })}</div>
+  const date=isoDayParam(params.get('date'));
+  const id=(name:string)=>/^[1-9]\d{0,14}$/.test(params.get(name)??'')?params.get(name)!:undefined;
+  const fromPlan=id('plan'),task=Number(id('todo')),schedule=Number(id('schedule'))||undefined;
+  const [query,setQuery]=useState('');
+  const [category,setCategory]=useState<TodoType>('task');
+  const [all,setAll]=useState(false);
+  const [planned,setPlanned]=useState<number[]>([]);
+  const cutoff=new Date(shanghaiDay()+'T23:59:59.999+08:00').getTime();
+  const tasks=todosInColumn(store.items,'task');
+  const due=tasks.filter(item=>{const time=todoTime(item.deadlineAt);return time>0&&time<=cutoff&&!planned.includes(item.id);});
+  const filtered=task?store.items.filter(item=>item.id===task):todosInColumn(store.items,category,query);
+  const showFiltered=Boolean(task||query||category!=='task'||all);
+  const visible=showFiltered?filtered:due;
+  const heading=task?'任务详情':showFiltered?(TODO_COLUMNS.find(item=>item.type===category)?.title??'全部待办'):'到期与逾期待办';
+  return <LifeLayout section="todos" title="待办">
+    <div className="life-task-board">
+      <DailyBasicsPlanner key={fromPlan??''} initialDate={date} fromPlan={fromPlan} todoStore={store} initialTodo={schedule} onPlanned={setPlanned} />
+      <section className="life-task-list" aria-label={heading}>
+        <h2>{heading}</h2><AddTodo store={store} onAdd={()=>{setAll(true);setCategory('task');setQuery('');if(task)navigate('/life/todos');}}/>
+        {store.error&&<p role="alert">{store.error} <button type="button" onClick={store.retry}>重试保存</button></p>}
+        {!task&&<div className="life-task-filters">
+          <button type="button" aria-pressed={!all&&category==='task'&&!query} onClick={()=>{setAll(false);setCategory('task');setQuery('');}}>今天</button>
+          <button type="button" aria-pressed={all&&category==='task'} onClick={()=>{setAll(true);setCategory('task');}}>全部待办</button>
+          <button type="button" aria-pressed={category==='success'} onClick={()=>setCategory('success')}>已完成</button>
+          <select aria-label="旧清单分类" value={category==='learn'||category==='daily'?category:''} onChange={event=>{if(event.target.value)setCategory(event.target.value as TodoType);}}><option value="">其他分类</option><option value="learn">构想</option><option value="daily">每日执行</option></select>
+          <input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="搜索当前清单" aria-label="搜索当前清单" />
+        </div>}
+        {visible.map(item=><TodoEntry key={item.id} item={item} store={store}/>)}
+        {!visible.length&&<p>{store.loading?'正在读取…':showFiltered?'暂无匹配待办。':'今天暂无到期事项。'}</p>}
+        {task>0&&<Link href="/life/todos">返回待办</Link>}
+      </section>
     </div>
   </LifeLayout>;
 }

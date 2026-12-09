@@ -1,19 +1,20 @@
 import {useEffect,useRef,useState} from 'react';
 import {getCookie} from 'typescript-cookie';
 import {accountIdFromToken,enqueueMutation,getCached,getSyncQueue,setCached} from '../../data/local-first';
-import {CLOUD_REFRESH_EVENT,lifeApi,readLifeTodos,shanghaiDay,type DailyBasic,type LifeTodo} from './model';
+import {CLOUD_REFRESH_EVENT,lifeApi,shanghaiDay,type DailyBasic} from './model';
 import {assertCurrentAccount,createForAccount,mergePendingBasics,normalizeBasics,rememberLocalId,resolveBasicId} from './sync';
 import {patchCalendarCache} from './habits';
-import {Link} from 'wouter';
+import type {TodoStore} from './todos';
 import {notesRequest} from '../../page/notes-api';
 import {nextAction,planCollection} from '../../page/note-plans';
 import {collectionPrefix} from '../../page/note-collections';
 
-export function DailyBasicsPlanner({initialDate,fromPlan}:{initialDate?:string;fromPlan?:string}){
+type PlannerProps={initialDate?:string;fromPlan?:string;todoStore:TodoStore;initialTodo?:number;onPlanned:(ids:number[])=>void};
+export function DailyBasicsPlanner(props:PlannerProps){
  const owner=accountIdFromToken(getCookie('token'));
- return owner?<PlannerOwner key={`${owner}:${initialDate??''}`} owner={owner} initialDate={initialDate} fromPlan={fromPlan}/>:null;
+ return owner?<PlannerOwner key={`${owner}:${props.initialDate??''}:${props.initialTodo??''}`} owner={owner} {...props}/>:null;
 }
-function PlannerOwner({owner,initialDate,fromPlan}:{owner:number;initialDate?:string;fromPlan?:string}){
+function PlannerOwner({owner,initialDate,fromPlan,todoStore,initialTodo,onPlanned}:PlannerProps&{owner:number}){
  const [selected,setSelected]=useState(initialDate),[today,setToday]=useState(shanghaiDay),[drafts,setDrafts]=useState<Record<string,string>>({});
  const [planStatus,setPlanStatus]=useState('');
  useEffect(()=>{const timer=window.setInterval(()=>setToday(shanghaiDay()),60000);return()=>window.clearInterval(timer);},[]);
@@ -32,15 +33,21 @@ function PlannerOwner({owner,initialDate,fromPlan}:{owner:number;initialDate?:st
  },[fromPlan,initialDate]);
  // Per-date composer buffers survive tab changes; existing local/queued records
  // remain in their original account/date cache, never moved by merely browsing.
- return <section className="today-basics daily-planner"><header><h2>每日三件事</h2><Link href="/life/plans">周期计划</Link></header>
+ return <section className="today-basics daily-planner" id="daily-plan"><header><h2>{date===today?'今日三件事':'每日三件事'}</h2></header>
   <nav aria-label="安排日期">{days.map((day,i)=><button key={day} aria-pressed={day===date} onClick={()=>setSelected(i===0?undefined:day)}>{['今天','明天','后天'][i]}</button>)}</nav>
   <p className="daily-plan-date">{new Date(date+'T12:00:00Z').toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',weekday:'long'})}（北京时间）</p>
   {planStatus&&<p role="status">{planStatus}</p>}
-  <PlanDay key={date} owner={owner} date={date} days={days} draft={drafts[date]??''} setDraft={value=>setDrafts(current=>({...current,[date]:value}))}/>
+  <PlanDay key={date} owner={owner} date={date} days={days} draft={drafts[date]??''} setDraft={value=>setDrafts(current=>({...current,[date]:value}))}
+    todoStore={todoStore} initialTodo={initialTodo} onPlanned={onPlanned}/>
  </section>;
 }
-function PlanDay({owner,date,days,draft,setDraft}:{owner:number;date:string;days:string[];draft:string;setDraft:(s:string)=>void}){
- const [items,setItems]=useState<DailyBasic[]>([]),[todos,setTodos]=useState<LifeTodo[]>([]),[selectedTodo,setSelectedTodo]=useState<number|null>(null),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+function PlanDay({owner,date,days,draft,setDraft,todoStore,initialTodo,onPlanned}:{owner:number;date:string;days:string[];draft:string;setDraft:(s:string)=>void;todoStore:TodoStore;initialTodo?:number;onPlanned:(ids:number[])=>void}){
+ const [items,setItems]=useState<DailyBasic[]>([]),[selectedTodo,setSelectedTodo]=useState<number|null>(initialTodo??null),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const byId=new Map(todoStore.items.map(todo=>[todo.id,todo]));
+ const todos=todoStore.items.filter(todo=>todo.type==='task'&&!todo.completed&&todo.id>0&&!items.some(item=>item.todoId===todo.id));
+ const selected=selectedTodo===null?undefined:todos.find(todo=>todo.id===selectedTodo);
+ const content=(selected?.content.slice(0,240)??draft).trim();
+ useEffect(()=>{onPlanned(items.flatMap(item=>item.todoId?[item.todoId]:[]));return ()=>onPlanned([]);},[items,onPlanned]);
  const current=useRef(items),working=useRef(false),epoch=useRef(0),alive=useRef(true);
  const apply=(next:DailyBasic[])=>{current.current=normalizeBasics(next);if(alive.current)setItems(current.current);};
  const persist=async(next:DailyBasic[])=>{
@@ -59,12 +66,10 @@ function PlanDay({owner,date,days,draft,setDraft}:{owner:number;date:string;days
  };
  useEffect(()=>{
   const token=getCookie('token');
-  let todoVersion=0, active=true;
+  let active=true;
   const handler=()=>{
    if(!active||getCookie('token')!==token)return;
    void load();
-   const request=++todoVersion;
-   void readLifeTodos().then(rows=>{if(active&&request===todoVersion&&getCookie('token')===token)setTodos(rows.filter(r=>r.type==='task'&&!r.completed&&r.id>0));}).catch(()=>undefined);
   };
   alive.current=true;handler();window.addEventListener(CLOUD_REFRESH_EVENT,handler);
   return()=>{active=false;alive.current=false;epoch.current++;window.removeEventListener(CLOUD_REFRESH_EVENT,handler);};
@@ -76,9 +81,9 @@ function PlanDay({owner,date,days,draft,setDraft}:{owner:number;date:string;days
   finally{working.current=false;if(alive.current){setBusy(false);window.dispatchEvent(new Event(CLOUD_REFRESH_EVENT));}}
  };
  const create=()=>perform(async()=>{
-  const content=draft.trim();if(!content||current.current.length>=3)return;
-  if(current.current.some(i=>i.content.trim().toLowerCase()===content.toLowerCase()))throw Error('这个日期已有相同事项');
-  const localId=-Date.now(),clientKey=crypto.randomUUID(),todoId=selectedTodo;
+  if(!content||current.current.length>=3)return;
+  if(current.current.some(i=>i.content.trim().toLowerCase()===content.toLowerCase()||(selected&&i.todoId===selected.id)))throw Error('这个日期已有相同事项');
+  const localId=-Date.now(),clientKey=crypto.randomUUID(),todoId=selected?.id??null;
   const next=[...current.current,{id:localId,date,content,completed:0,sortOrder:current.current.length,clientKey,todoId,revision:0}];
   const payload={localId,date,content,sortOrder:current.current.length,clientKey,todoId};
   const synced=await createForAccount({ownerId:owner,entity:'basic',payload,persist:()=>persist(next),
@@ -93,7 +98,7 @@ function PlanDay({owner,date,days,draft,setDraft}:{owner:number;date:string;days
   catch{await enqueueMutation('basic','update',payload,owner);if(alive.current)setNotice('修改已保存在本机，等待同步。');}
  });
  const remove=(item:DailyBasic)=>{
-  if(!window.confirm(`删除 ${date} 的「${item.content}」？`))return;
+  if(!window.confirm(`取消 ${date} 的这项安排？`))return;
   void perform(async()=>{await persist(current.current.filter(i=>i.id!==item.id));try{const id=await resolveBasicId(item.id);await lifeApi(`/life/basics/${id}`,{method:'DELETE'});assertCurrentAccount(owner);}catch{await enqueueMutation('basic','delete',{id:item.id},owner);}});
  };
  const move=(item:DailyBasic,target:string)=>perform(async()=>{
@@ -116,12 +121,21 @@ function PlanDay({owner,date,days,draft,setDraft}:{owner:number;date:string;days
   const cloud=await lifeApi<DailyBasic[]>(`/life/basics?from=${date}&to=${date}`);assertCurrentAccount(owner);await persist(cloud);
  });
  return <div className="daily-plan-day" aria-busy={busy}>
-  <p>{items.filter(i=>i.completed).length} / {items.length} 已完成 · 每日最多三件，不自动顺延</p>
+  <p>{items.filter(item=>(item.todoId?byId.get(item.todoId)?.completed:undefined)??item.completed).length} / {items.length} 已完成</p>
   {notice&&<p role="status">{notice} <button disabled={busy} onClick={()=>void load()}>刷新</button></p>}
-  {items.map((item,index)=><article key={item.id}><div className="daily-plan-main"><button disabled={busy} aria-label={item.completed?'取消完成':'标记完成'} onClick={()=>void update(item,{completed:!item.completed})}>{item.completed?'✓':'○'}</button><span>{item.content}</span><button disabled={busy} aria-label="删除事项" onClick={()=>remove(item)}>×</button></div>
-   <div className="daily-plan-actions"><button disabled={busy} onClick={()=>{const content=window.prompt('修改事项内容',item.content);if(content?.trim()&&content.trim()!==item.content)void update(item,{content:content.trim().slice(0,240)});}}>编辑</button><button disabled={busy||index===0} onClick={()=>void reorder(item,-1)}>前移</button><button disabled={busy||index===items.length-1} onClick={()=>void reorder(item,1)}>后移</button><select aria-label="移动到日期" value="" disabled={busy||item.id<1} onChange={e=>{if(e.target.value)void move(item,e.target.value);}}><option value="">移动到…</option>{days.filter(d=>d!==date).map(d=><option key={d} value={d}>{d}</option>)}</select></div>
-  </article>)}
-  <select aria-label="从待办选择" disabled={busy||items.length>=3} value={selectedTodo??''} onChange={e=>{const id=Number(e.target.value)||null;setSelectedTodo(id);const todo=todos.find(t=>t.id===id);if(todo)setDraft(todo.content);}}><option value="">从现有待办选择（可选）</option>{todos.map(t=><option key={t.id} value={t.id}>{t.content}</option>)}</select>
-  <form onSubmit={e=>{e.preventDefault();void create();}}><input aria-label="新增每日事项" value={draft} maxLength={240} disabled={busy||items.length>=3} placeholder={items.length>=3?'这个日期的三件事已经安排好':'为这个日期安排一件事'} onChange={e=>{setDraft(e.target.value);setSelectedTodo(null);}}/><button disabled={busy||!draft.trim()||items.length>=3}>添加</button></form>
+  {items.map((item,index)=>{
+    const todo=item.todoId?byId.get(item.todoId):undefined;
+    const done=Boolean(todo?.completed??item.completed),title=todo?.content??item.content;
+    return <article key={item.id}><div className="daily-plan-main"><button disabled={busy||Boolean(item.todoId&&(!todo||todo.type==='daily'||todo.type==='success'))} aria-label={(done?'取消完成：':'标记完成：')+title} aria-pressed={done} onClick={()=>{
+      if(todo)todoStore.update(todo,{completed:!done,completedAt:done?null:new Date().toISOString()});
+      else void update(item,{completed:!done});
+    }}>{done?'✓':'○'}</button><span>{title}</span><button disabled={busy} aria-label="取消这天的安排" onClick={()=>remove(item)}>×</button></div>
+    <details><summary>安排选项</summary><div className="daily-plan-actions"><button disabled={busy||Boolean(item.todoId&&!todo)} onClick={()=>{
+      const edited=window.prompt('修改事项内容',title)?.trim();if(!edited||edited===title)return;
+      if(todo)todoStore.update(todo,{content:edited.slice(0,500)});else void update(item,{content:edited.slice(0,240)});
+    }}>编辑</button><button disabled={busy||index===0} onClick={()=>void reorder(item,-1)}>前移</button><button disabled={busy||index===items.length-1} onClick={()=>void reorder(item,1)}>后移</button><select aria-label="移动到日期" value="" disabled={busy||item.id<1} onChange={e=>{if(e.target.value)void move(item,e.target.value);}}><option value="">移动到…</option>{days.filter(d=>d!==date).map(d=><option key={d} value={d}>{d}</option>)}</select></div></details>
+  </article>;})}
+  <select aria-label="从待办选择" disabled={busy||items.length>=3} value={selected?.id??''} onChange={e=>setSelectedTodo(Number(e.target.value)||null)}><option value="">从待办选择</option>{todos.map(t=><option key={t.id} value={t.id}>{t.content}</option>)}</select>
+  <form onSubmit={e=>{e.preventDefault();void create();}}><input aria-label="新增每日事项" value={selected?.content.slice(0,240)??draft} maxLength={240} disabled={busy||items.length>=3} placeholder={items.length>=3?'这个日期已排满':'为这个日期安排一件事'} onChange={e=>{setDraft(e.target.value);setSelectedTodo(null);}}/><button disabled={busy||!content||items.length>=3}>安排</button></form>
  </div>;
 }

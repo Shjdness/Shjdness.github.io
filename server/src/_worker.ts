@@ -1,9 +1,5 @@
 import type {ScheduledController,ExecutionContext} from '@cloudflare/workers-types';
-import {runReportSchedule} from './utils/report-jobs';
-import {optionalCheckinVault} from './utils/checkin-key-guard';
 import {reportMailCallback,REPORT_MAIL_WEBHOOK_PATH,REPORT_MAIL_BREVO_WEBHOOK_PATH} from './utils/report-mail-callback';
-import {runConfiguredReportMail} from './utils/report-mail-schedule';
-import {runConfiguredReportAI} from './utils/report-ai-schedule';
 import { drizzle, DrizzleD1Database } from "drizzle-orm/d1";
 import { Elysia } from "elysia";
 import "reflect-metadata";
@@ -37,16 +33,23 @@ function protectResponseCache(request: Request, url: URL, response: Response): R
 
 export default {
   async scheduled(_event:ScheduledController,env:Env,_context:ExecutionContext):Promise<void>{
-    let failed=false;
-    try{await runReportSchedule(env.DB,new Date(),{checkins:await optionalCheckinVault(env)??undefined,waitForRss:true});}catch{failed=true;}
-    try{const ai=await runConfiguredReportAI(env);if(ai.failures)failed=true;}catch{failed=true;}
-    try{const mail=await runConfiguredReportMail(env);if(mail.failures)failed=true;}catch{failed=true;}
-    try{await runScheduledNoteBackup(env,_event.scheduledTime);}catch{console.error('Scheduled private notes backup did not complete');}
-    if(failed)throw Error('Life report schedule unavailable');
+    await runScheduledNoteBackup(env,_event.scheduledTime);
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if([REPORT_MAIL_WEBHOOK_PATH,REPORT_MAIL_BREVO_WEBHOOK_PATH].includes(url.pathname))return reportMailCallback(request,env);
+    // Old clients may still have the editors open. Close their write routes
+    // before request parsing and leave historical reads and signed receipts available.
+    if (!['GET','HEAD','OPTIONS'].includes(request.method)) {
+      let path=url.pathname;
+      try { path=decodeURIComponent(path); } catch { /* Invalid escapes cannot match API routes. */ }
+      if (/^\/life\/(?:reports|checkins)(?:\/|$)/i.test(path)) {
+        const headers=new Headers({'Cache-Control':'private, no-store','Vary':'Origin, Authorization','X-Content-Type-Options':'nosniff'});
+        const origin=frontendOrigin(env.FRONTEND_URL);
+        if(request.headers.get('Origin')===origin)headers.set('Access-Control-Allow-Origin',origin);
+        return Response.json({code:'LIFE_ARCHIVE_READ_ONLY'},{status:410,headers});
+      }
+    }
     const db = drizzle(env.DB, { schema: schema });
     const response = await runRequestContext(env,db,async()=>{
     try { await ServerConfig().all(); }
