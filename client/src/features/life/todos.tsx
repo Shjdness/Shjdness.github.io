@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useLocation, useSearch } from 'wouter';
+import { Link, useLocation, useSearch } from 'wouter';
 import { getCookie } from 'typescript-cookie';
 import { accountIdFromToken, enqueueMutation, getCached, getSyncQueue, setCached } from '../../data/local-first';
 import { usePomodoro } from '../../state/pomodoro';
+import { useMobileViewport } from '../../hooks/useMobileViewport';
 import { LifeLayout } from './layout';
 import {DailyBasicsPlanner} from './daily-planner';
 import { CLOUD_REFRESH_EVENT, isoDayParam, readLifeTodos, type LifeTodo, type TodoType } from './model';
@@ -169,12 +170,13 @@ export function TodoBoard() {
   const store = useTodos();
   const now = useMinuteClock();
   const items = todosInColumn(store.items, 'task');
-  return <div className="todo-compact"><p className="todo-compact-hint">{items.length} 件待办 · 按截止时间排列</p><SaveError store={store} /><AddTodo store={store} type="task" compact /><div className="todo-entries">{items.map(item => <TodoEntry key={item.id} item={item} store={store} now={now} compact />)}</div>{!items.length && <p className="todo-empty">{store.loading ? '正在读取清单…' : '暂无待办'}</p>}</div>;
+  return <div className="todo-compact"><SaveError store={store} /><div className="todo-entries">{items.slice(0,5).map(item => <TodoEntry key={item.id} item={item} store={store} now={now} compact />)}</div>{!items.length && <p className="todo-empty">{store.loading ? '正在读取清单…' : '暂无待办'}</p>}</div>;
 }
 
 export function TodoView() {
   const store = useTodos();
   const now = useMinuteClock();
+  const mobile=useMobileViewport();
   const params=new URLSearchParams(useSearch());
   const validDate = isoDayParam(params.get('date'));
   const fromPlan=/^[1-9]\d{0,14}$/.test(params.get('plan')??'')?params.get('plan')!:undefined;
@@ -183,10 +185,10 @@ export function TodoView() {
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Partial<Record<TodoType, boolean>>>({});
   return <LifeLayout section="todos" title="待办与记录">
-    <DailyBasicsPlanner key={fromPlan??''} initialDate={validDate} fromPlan={fromPlan} />
+    {(mobile||validDate||fromPlan)&&<DailyBasicsPlanner key={fromPlan??''} initialDate={validDate} fromPlan={fromPlan} />}
     <div className="todo-workspace">
       <SaveError store={store} />
-      <div className="todo-workspace-tools"><input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索全部清单" aria-label="搜索全部清单" /><button type="button" aria-expanded={showOther || Boolean(query.trim())} onClick={() => setShowOther(open => !open)} disabled={Boolean(query.trim())}>构想、成功与每日执行</button></div>
+      <div className="todo-workspace-tools"><input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索全部清单" aria-label="搜索全部清单" /><button type="button" aria-expanded={showOther || Boolean(query.trim())} onClick={() => setShowOther(open => !open)} disabled={Boolean(query.trim())}>构想、成功与每日执行</button>{!mobile&&!validDate&&!fromPlan&&<Link href="/life">安排三件事</Link>}</div>
       <div className="todo-columns">{TODO_COLUMNS.filter(column => column.type === 'task' || showOther || query.trim()).map(column => {
         const items = todosInColumn(store.items, column.type, query).filter(item=>!task||item.id===task);
         const searching = Boolean(query.trim());

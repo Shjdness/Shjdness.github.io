@@ -81,6 +81,42 @@ it('keeps actual SQLite CRUD, scoped tags, public visibility, upload and backup 
   expect((await archive('page?before=abc')).status).toBe(422);
   expect((await archive('page?limit=51')).status).toBe(422);
   expect((await archive('page?tags='+encodeURIComponent('{"x":"y"}'))).status).toBe(422);
+  const gallery=(query:string)=>fetcher('http://localhost/feed/gallery/page?'+query);
+  const many=Array.from({length:38},(_,index)=>`![fixture](/gallery-fixture-${index}.png)`).join('\n');
+  sqlite.prepare('UPDATE feeds SET content=? WHERE id=102').run(many);
+  sqlite.prepare('UPDATE feeds SET content=? WHERE id IN (103,104,105)').run('![private fixture](/hidden-fixture.png)');
+  const query=new URLSearchParams({year:'2026',tag:'tag article',q:'equal timestamp'});
+  const filtered=await api.feed.get({query:{type:'normal',q:'equal timestamp',tag:'tag article',year:'2026'}});
+  expect(filtered.status,JSON.stringify(filtered.error)).toBe(200);
+  expect(filtered.data).toMatchObject({size:1,data:[{id:102}]});
+  expect(await (await archive('page?'+new URLSearchParams({year:'2026',q:'equal timestamp'}))).json())
+    .toMatchObject({items:[{id:102}]});
+  const visitsBefore=sqlite.prepare('SELECT COUNT(*) AS n FROM visits').get().n;
+  const galleryStart=reads.length;
+  const images1=await (await gallery(query.toString())).json() as {items:{feedId:number;src:string}[];next:string};
+  expect(reads.slice(galleryStart)).toHaveLength(1);
+  expect(images1.items).toHaveLength(36);
+  query.set('before',images1.next);
+  const images2=await (await gallery(query.toString())).json() as typeof images1;
+  expect(images2.items.map(item=>item.src)).toEqual(['/gallery-fixture-36.png','/gallery-fixture-37.png']);
+  expect(images2.next).toBeNull();
+  const galleryAll=await (await gallery('year=2026')).json() as typeof images1;
+  expect(galleryAll.items.every(item=>item.feedId===102&&!Object.hasOwn(item,'content'))).toBe(true);
+  expect(sqlite.prepare('SELECT COUNT(*) AS n FROM visits').get().n).toBe(visitsBefore);
+
+  sqlite.exec(`INSERT INTO users(id,username,openid,permission) VALUES (90,'history fixture','history fixture',0);
+    INSERT INTO pomodoro_sessions(id,owner_id,started_at,ended_at,focus_minutes,break_minutes,round_index,completed,client_key) VALUES
+    (91,1,unixepoch('2026-12-31 15:59:00'),unixepoch('2026-12-31 16:20:00'),21,5,1,1,'fixture-before'),
+    (92,1,unixepoch('2026-12-31 16:00:00'),unixepoch('2026-12-31 16:20:00'),20,5,1,1,'fixture-boundary'),
+    (93,1,unixepoch('2026-12-31 16:00:00'),unixepoch('2026-12-31 16:20:00'),20,5,1,1,'fixture-same-time'),
+    (94,90,unixepoch('2026-12-31 16:00:00'),unixepoch('2026-12-31 16:20:00'),20,5,1,1,'fixture-separate-owner');`);
+  const history=(query:string,auth?:RequestInit)=>fetcher('http://localhost/pomodoro/sessions?'+query,auth);
+  expect((await history('month=2027-01')).status).toBe(403);
+  expect(await (await history('month=2026-12',{headers})).json()).toMatchObject([{id:91}]);
+  expect(await (await history('month=2027-01&limit=1',{headers})).json()).toMatchObject([{id:93}]);
+  expect(await (await history('month=2027-01&before='+encodeURIComponent(Date.parse('2026-12-31T16:00:00Z')+':93'),{headers})).json())
+    .toMatchObject([{id:92}]);
+  sqlite.exec('DELETE FROM pomodoro_sessions WHERE id BETWEEN 91 AND 94; DELETE FROM users WHERE id=90');
   // Change visibility through the shared database without this isolate's cache
   // invalidation, as another Worker instance would do.
   const currentList=async(query='?page=1&limit=10&type=normal',init?:RequestInit)=>{

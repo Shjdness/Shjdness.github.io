@@ -1,5 +1,5 @@
 import {useContext,useEffect,useRef,useState} from 'react';
-import {Link} from 'wouter';
+import {Link,useLocation,useSearch} from 'wouter';
 import {getCookie} from 'typescript-cookie';
 import {loadReportPreview,type LifeReportPreview} from './report-preview';
 import {ProfileContext} from '../../state/profile';
@@ -11,12 +11,7 @@ import {ReportWorkspace} from './report-workspace';
 import {ReportMailSettings} from './report-mail';
 import {ReportAISettings} from './report-ai-settings';
 import {ReportBriefSettings} from './report-brief-settings';
-
-export function LifeReportsEntry(){
-  const profile=useContext(ProfileContext);
-  if(profile?.role!=='owner'||accountIdFromToken(getCookie('token'))!==profile.id)return null;
-  return <section className="life-reports-entry"><div><small>REVIEW</small><h2>复盘与提醒</h2></div><Link className="life-link" href="/life/check-in">记录今天 →</Link><Link className="life-link" href="/life/reports">报告和邮件 →</Link></section>;
-}
+import {pendingReportVerification} from './report-verification';
 
 export function LifeReportsView(){
   const profile=useContext(ProfileContext);
@@ -28,7 +23,13 @@ export function LifeReportsView(){
 function ReportsForOwner({owner,token}:{owner:number;token:string}){
   const previewRequested=useRef(false);
   const [previewEnabled,setPreviewEnabled]=useState(false);
-  const [kind,setKind]=useState<'daily'|'weekly'>('daily');
+  const [_,navigate]=useLocation();
+  const params=new URLSearchParams(useSearch());
+  const kind=params.get('kind')==='weekly'?'weekly':'daily';
+  const changeKind=(value:'daily'|'weekly')=>{
+    previewRequested.current=true;setPreviewEnabled(true);setSelected(null);
+    params.set('kind',value);navigate('/life/reports?'+params);
+  };
   const [reload,setReload]=useState(0);
   const [result,setResult]=useState<{token:string;kind:string;report:LifeReportPreview}|null>(null);
   const [error,setError]=useState('');
@@ -60,12 +61,19 @@ function ReportsForOwner({owner,token}:{owner:number;token:string}){
 
   const [advanced,setAdvanced]=useState(false);
   const [legacyAI,setLegacyAI]=useState(false);
+  const [verifyOpen,setVerifyOpen]=useState(()=>Boolean(pendingReportVerification(owner)));
+  useEffect(()=>{
+    const reveal=()=>{if(pendingReportVerification(owner))setVerifyOpen(true);};
+    window.addEventListener('report-verification-ready',reveal);
+    reveal();
+    return ()=>window.removeEventListener('report-verification-ready',reveal);
+  },[owner]);
   if(getCookie('token')!==token)return <LifeDenied/>;
   const historical=Boolean(selected&&selected.token===token);
   const report=selected&&selected.token===token?selected.report:result&&result.token===token&&result.kind===kind?result.report:null;
-  return <LifeLayout section="reports" title="复盘与提醒">
+  return <LifeLayout section="reports" title="日报与周报">
     <div className="life-reports">
-      <header className="life-reports-toolbar"><nav aria-label="报告类型"><button type="button" aria-pressed={kind==='daily'&&!historical} onClick={()=>{previewRequested.current=true;setPreviewEnabled(true);setSelected(null);setKind('daily');}}>昨日日报</button><button type="button" aria-pressed={kind==='weekly'&&!historical} onClick={()=>{previewRequested.current=true;setPreviewEnabled(true);setSelected(null);setKind('weekly');}}>上周周报</button></nav><button type="button" disabled={loading} onClick={()=>{previewRequested.current=true;setPreviewEnabled(true);setSelected(null);setReload(value=>value+1);}}>预览最新统计</button><Link href="/life">返回 Life</Link></header>
+      <header className="life-reports-toolbar"><nav aria-label="报告类型"><button type="button" aria-pressed={kind==='daily'&&!historical} onClick={()=>changeKind('daily')}>昨日日报</button><button type="button" aria-pressed={kind==='weekly'&&!historical} onClick={()=>changeKind('weekly')}>上周周报</button></nav><button type="button" disabled={loading} onClick={()=>{previewRequested.current=true;setPreviewEnabled(true);setSelected(null);setReload(value=>value+1);}}>预览最新统计</button></header>
 
       {loading&&!historical&&<p role="status">正在读取已同步记录…</p>}
       {error&&!historical&&<p role="alert">{error}</p>}
@@ -81,8 +89,11 @@ function ReportsForOwner({owner,token}:{owner:number;token:string}){
         <section className="life-report-explanation"><div><Link href="/life/todos">打开待办</Link><Link href="/life/pomodoro">开始一次专注</Link></div></section>
       </>}
       <ReportWorkspace key={token} ownerId={owner} token={token} kind={kind} historical={historical} allowInitialSelection={()=>!previewRequested.current} onInitialHistoryRead={()=>setPreviewEnabled(true)} onSelect={report=>{previewRequested.current=true;setPreviewEnabled(false);setSelected({token,report});}}/>
-      <ReportMailSettings key={'mail-'+token} ownerId={owner} token={token}/>
-      <details className="life-report-explanation" onToggle={event=>{setAdvanced(event.currentTarget.open);if(!event.currentTarget.open)setLegacyAI(false);}}><summary>邮件内容与 AI 设置</summary>
+      <details className="life-report-explanation" open={verifyOpen} onToggle={event=>{
+        setVerifyOpen(event.currentTarget.open);setAdvanced(event.currentTarget.open);
+        if(!event.currentTarget.open)setLegacyAI(false);
+      }}><summary>报告设置</summary>
+        <ReportMailSettings key={'mail-'+token} ownerId={owner} token={token}/>
         {advanced&&<>
           <ReportBriefSettings key={'brief-'+token} ownerId={owner} token={token}/>
           <ReportAISettings key={'selected-ai-'+token} ownerId={owner} token={token} selected/>

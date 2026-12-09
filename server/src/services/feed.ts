@@ -7,8 +7,8 @@ import { ClientConfig, PublicCache } from "../utils/cache";
 import { getDB, getEnv } from "../utils/di";
 import { reserveBackgroundWrites } from '../utils/write-budget';
 import { allowBurst } from '../utils/rate-limit';
-import { sql } from 'drizzle-orm';
-import { extractImage } from "../utils/image";
+import { sql, type SQL } from 'drizzle-orm';
+import { extractImage, publicGalleryImages } from "../utils/image";
 import { canMutateFeed, canReadFeed, isPrivateFeed } from "../utils/feed-permissions";
 import { normalizeTagNames, prepareTagBinding, prepareTagIds } from "./tag";
 import { createPostWithTags,findPostCreate,postRequestHash,PostCreateConflictError,deletePostWithReceipts,NEXT_FEED_ID_SQL } from '../utils/post-create';
@@ -22,6 +22,19 @@ const timelineYearRange = (year: string) => {
   end.setUTCFullYear(end.getUTCFullYear() + 1);
   return and(gte(feeds.createdAt, start), lt(feeds.createdAt, end));
 };
+// Relational queries alias columns in SQL fragments to the parent table. Keep
+// the correlated subquery's table names explicit so its columns retain scope.
+const articleTagMatches=(condition:SQL)=>sql`EXISTS (SELECT 1 FROM feed_hashtags AS binding
+  JOIN hashtags AS tag ON tag.id=binding.hashtag_id WHERE binding.feed_id=feeds.id AND ${condition})`;
+const articleTag=(tag:string)=>articleTagMatches(sql`tag.name=${tag}`);
+const articleSearch=(term?:string)=>{
+  const text=term?.trim();
+  if(!text)return;
+  return sql`(instr(lower(coalesce(${feeds.title},'')),lower(${text}))>0 OR instr(lower(${feeds.summary}),lower(${text}))>0
+    OR ${articleTagMatches(sql`instr(lower(tag.name),lower(${text}))>0`)})`;
+};
+const keyword=t.Optional(t.String({maxLength:100}));
+const publicTag=t.Optional(t.String({minLength:1,maxLength:100}));
 
 export function FeedService() {
   const db: DB = getDB();
@@ -36,7 +49,7 @@ export function FeedService() {
             writer,
             uid,
             set,
-            query: { page, limit, type, contentType },
+            query: { page, limit, type, contentType, q, tag, year },
           }) => {
             const privateList = type === "draft";
             if (privateList && !writer) {
@@ -55,7 +68,8 @@ export function FeedService() {
               contentType === "normal" ? or(eq(feeds.kind, "article"), eq(feeds.kind, "essay")) : undefined;
             const ownerFilter =
               privateList && !admin ? eq(feeds.uid, uid!) : undefined;
-            const where = and(visibility, ownerFilter, contentFilter);
+            const where = and(visibility, ownerFilter, contentFilter, articleSearch(q), tag?articleTag(tag):undefined,
+              year?timelineYearRange(year):undefined);
             const size = await db
               .select({ count: count() })
               .from(feeds)
@@ -94,6 +108,7 @@ export function FeedService() {
                   desc(feeds.top),
                   desc(feeds.createdAt),
                   desc(feeds.updatedAt),
+                  desc(feeds.id),
                 ],
                 offset: page_num * limit_num,
                 limit: limit_num + 1,
@@ -133,6 +148,7 @@ export function FeedService() {
               limit: t.Optional(t.Numeric({minimum:1,maximum:50,multipleOf:1})),
               type: t.Optional(t.Union([t.Literal('draft'),t.Literal('normal')])),
               contentType: t.Optional(t.Literal("normal")),
+              q:keyword,tag:publicTag,year:t.Optional(timelineYear),
             }),
           },
         )
@@ -163,12 +179,10 @@ export function FeedService() {
             return 'Invalid timeline cursor';
           }
           const before = cursor ? new Date(cursor[0] * 1000) : undefined;
-          const where = and(timelineVisibility, query.year ? timelineYearRange(query.year) : undefined,
+          const where = and(timelineVisibility, query.year ? timelineYearRange(query.year) : undefined,articleSearch(query.q),
             before && cursor ? or(lt(feeds.createdAt, before),
               and(eq(feeds.createdAt, before), lt(feeds.id, cursor[1]))) : undefined,
-            ...tags.map(tag => sql`EXISTS (SELECT 1 FROM ${feedHashtags} JOIN ${hashtags}
-              ON ${hashtags.id} = ${feedHashtags.hashtagId}
-              WHERE ${feedHashtags.feedId} = ${feeds.id} AND ${hashtags.name} = ${tag})`));
+            ...tags.map(articleTag));
           const rows = await db.select({ id: feeds.id, title: feeds.title, createdAt: feeds.createdAt })
             .from(feeds).where(where).orderBy(desc(feeds.createdAt), desc(feeds.id)).limit(limit + 1);
           const items = rows.slice(0, limit);
@@ -176,10 +190,39 @@ export function FeedService() {
           return { items, next: rows.length > limit && tail ? `${tail.createdAt.getTime() / 1000}:${tail.id}` : null };
         }, { query: t.Object({
           year: t.Optional(timelineYear),
+          q:keyword,
           before: t.Optional(t.String({ maxLength: 40, pattern: '^-?[0-9]+:[1-9][0-9]*$' })),
           limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50, multipleOf: 1 })),
           tags: t.Optional(t.ArrayString(t.String({ minLength: 1, maxLength: 100 }), { maxItems: 30 })),
         }) })
+        .get('/gallery/page',async({query,set})=>{
+          const cursor=query.before?.split(':').map(Number);
+          const before=cursor?new Date(cursor[0]*1000):undefined;
+          if(cursor&&(!cursor.every(Number.isSafeInteger)||!Number.isFinite(before?.getTime()))){set.status=400;return;}
+          const where=and(timelineVisibility,articleSearch(query.q),query.year?timelineYearRange(query.year):undefined,
+            query.tag?articleTag(query.tag):undefined,before&&cursor?or(lt(feeds.createdAt,before),
+              and(eq(feeds.createdAt,before),cursor[2]>0?or(lt(feeds.id,cursor[1]),eq(feeds.id,cursor[1])):lt(feeds.id,cursor[1]))):undefined);
+          const scan=8,limit=36;
+          const rows=await db.query.feeds.findMany({where,columns:{id:true,title:true,content:true,createdAt:true},
+            with:{hashtags:{columns:{},with:{hashtag:{columns:{name:true}}}}},
+            orderBy:[desc(feeds.createdAt),desc(feeds.id)],limit:scan+1});
+          const origin=getEnv().S3_ACCESS_HOST;
+          const assetOrigin=origin?.startsWith('https://')?origin.replace(/\/$/,''):undefined;
+          const items:{src:string;title:string;createdAt:Date;feedId:number;order:number;tags:string[]}[]=[];
+          const index=(row:typeof rows[number],offset:number)=>`${row.createdAt.getTime()/1000}:${row.id}:${offset}`;
+          for(const row of rows.slice(0,scan)){
+            const images=publicGalleryImages(row.content,'https://shjdbucket.shjdshy.cc',assetOrigin);
+            const tags=[...new Set(row.hashtags.map(binding=>binding.hashtag.name))];
+            const offset=cursor&&row.id===cursor[1]?Math.max(0,cursor[2]-1):0;
+            for(let order=offset;order<images.length;order++){
+              if(items.length===limit)return {items,next:index(row,order+1)};
+              items.push({src:images[order],title:row.title||'未命名文章',createdAt:row.createdAt,feedId:row.id,order,tags});
+            }
+          }
+          const tail=rows[scan-1];
+          return {items,next:rows.length>scan&&tail?index(tail,0):null};
+        },{query:t.Object({year:t.Optional(timelineYear),tag:publicTag,q:keyword,
+          before:t.Optional(t.String({maxLength:56,pattern:'^-?\\d{1,15}:[1-9]\\d{0,14}:\\d{1,9}$'}))})})
         .get("/timeline", async () => {
           return (
             await db.query.feeds.findMany({

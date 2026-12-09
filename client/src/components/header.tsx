@@ -9,6 +9,8 @@ import { Padding } from "./padding";
 import { usePomodoro } from "../state/pomodoro";
 import { useMobileViewport } from "../hooks/useMobileViewport";
 import { AppearanceButton } from './appearance';
+import { lifeArea } from '../features/life/workspace';
+import type { LifeSection } from '../features/life/model';
 
 
 export function Header({ children }: { children?: React.ReactNode }) {
@@ -42,7 +44,7 @@ export function SpaceSwitch({ onClick }: { onClick?: () => void }) {
     const [location] = useLocation();
     const mobile=useMobileViewport();
     return <nav className="space-switch" aria-label="网站空间">
-        <Link href={mobile?'/blog/articles':'/blog'} aria-current={location.startsWith('/blog') ? 'page' : undefined} onClick={onClick}>Blog</Link>
+        <Link href="/blog/articles" aria-current={location.startsWith('/blog') ? 'page' : undefined} onClick={onClick}>Blog</Link>
         <Link href={mobile?'/life/todos':'/life'} aria-current={location.startsWith('/life') ? 'page' : undefined} onClick={onClick}>Life</Link>
     </nav>;
 }
@@ -53,23 +55,23 @@ function NavBar() {
     const mobile=useMobileViewport();
     const isBlog = location.startsWith('/blog');
     const isLife = location.startsWith('/life');
-    const knownBlogSections = ['/blog/articles', '/blog/timeline', '/blog/notes', '/blog/drafts', '/blog/gallery', '/blog/writing'];
-    const isArticle = location === '/blog/articles' || location.startsWith('/blog/feed/') || (
-        location.startsWith('/blog/') && !knownBlogSections.some(path => location === path || location.startsWith(`${path}/`)) && !location.startsWith('/blog/tag/')
-    );
+    const inNotes=/^\/blog\/(?:notes|drafts|writing|diary|memos)(?:\/|$)/.test(location);
+    const section=(location.split('/')[2]||'life') as LifeSection;
+    const area=lifeArea(section);
     return (
         <>
             {!isBlog && !isLife && <NavItem title="首页" selected={location === "/"} href="/" />}
             {isBlog && <>
-                <NavItem mobile={false} title="Blog 首页" selected={location === '/blog'} href="/blog" />
-                <NavItem title="文章" selected={isArticle||(mobile&&location==='/blog')} href="/blog/articles" />
-                <NavItem when={profile?.canWrite === true} title="笔记" selected={location.startsWith('/blog/notes')} href="/blog/notes" />
+                <NavItem title="文章" selected={!inNotes} href="/blog/articles" />
+                <NavItem when={profile?.canWrite === true} title="笔记" selected={inNotes} href="/blog/notes" />
             </>}
             {isLife && <>
-                <NavItem mobile={false} title="总览" selected={location === '/life'} href="/life" />
-                <NavItem title="待办" selected={location === "/life/todos"||(mobile&&location==='/life')} href="/life/todos" />
-                <NavItem title="习惯" selected={location === '/life/habits'} href="/life/habits" />
-                <NavItem title="日历" selected={location === '/life/calendar' || location === '/life/year'} href="/life/calendar" />
+                {mobile?<><NavItem title="待办" selected={section==='todos'||section==='life'} href="/life/todos" />
+                    <NavItem title="习惯" selected={section==='habits'||section==='check-in'} href="/life/habits" />
+                    <NavItem title="日历" selected={['calendar','year','plans'].includes(section)} href="/life/calendar" /></>
+                    :<><NavItem mobile={false} title="今天" selected={area==='today'} href="/life" />
+                       <NavItem mobile={false} title="计划" selected={area==='plan'} href="/life/todos" />
+                       <NavItem mobile={false} title="回顾" selected={area==='review'} href={profile?.role==='owner'?'/life/reports':'/life/year'} /></>}
                 <NavItem title="RSS" selected={location === '/life/rss'} href="/life/rss" />
             </>}
         </>

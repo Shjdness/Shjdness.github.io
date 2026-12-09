@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext,useEffect, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet';
 import { Link } from 'wouter';
 import { accountIdFromToken, accountStorageKey, currentWritePause, flushSyncQueue, getLegacySyncQueueCount, getSyncQueue, onLocalChange } from '../../data/local-first';
@@ -6,14 +6,18 @@ import { getCookie } from 'typescript-cookie';
 import { CLOUD_REFRESH_EVENT, invalidateLifeTodos, lifeApi, mayAccessLife, type LifeSection } from './model';
 import { sendQueuedMutation } from './sync';
 import { SyncConflicts } from './sync-conflicts';
+import { ProfileContext } from '../../state/profile';
+import { LifeWorkspaceTabs } from './workspace';
 
 export function LifeDenied() {
   return <main className="life-page"><section className="life-panel life-denied"><p className="life-kicker">PRIVATE LIFE</p><h1>这里是私人生活空间</h1><p>登录本身不等于私人访问权限。此区域仅向 Owner 与受信任账户开放。</p><Link className="life-link" href="/">返回公开首页</Link></section></main>;
 }
 
 export function LifeLayout({ section: _section, title, children }: { section: LifeSection; title: string; children: React.ReactNode }) {
+  const profile=useContext(ProfileContext);
   return <main className="life-page"><Helmet><title>{title} - {process.env.NAME}</title></Helmet><section className="life-panel life-section">
-    <div className="life-title-row"><div><p className="life-kicker">PRIVATE LIFE</p><h1>{title}</h1></div>{_section!=='check-in'&&<LifeSyncStatus />}</div><SyncConflicts />{children}
+    <div className="life-title-row"><h1>{title}</h1>{_section!=='check-in'&&<LifeSyncStatus />}</div>
+    <LifeWorkspaceTabs section={_section} canReport={profile?.role==='owner'} /><SyncConflicts />{children}
   </section></main>;
 }
 

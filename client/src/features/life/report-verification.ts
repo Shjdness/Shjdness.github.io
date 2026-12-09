@@ -2,7 +2,7 @@
 // telemetry, error messages or an automatic request on page load.
 let pending:string|null=null,boundOwner:number|null=null;
 export function captureReportVerification(){
-  if(window.location.pathname!=='/life/reports'||!window.location.hash.startsWith('#verify='))return;
+  if(!/^\/life\/reports\/?$/.test(window.location.pathname)||!window.location.hash.startsWith('#verify='))return;
   const raw=window.location.hash.slice(8);
   try{window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);}
   catch{pending=null;window.location.hash='';return;}

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, or } from 'drizzle-orm';
 import Elysia, { t } from 'elysia';
 import { lifeTodos, pomodoroSessions } from '../db/schema';
 import { setup } from '../setup';
@@ -9,15 +9,22 @@ export function PomodoroService() {
   return new Elysia({ aot: false }).use(setup()).group('/pomodoro', group => group
     .get('/sessions', async ({ uid, lifeAccess, set, query }) => {
       if (!uid || !lifeAccess) { set.status = 403; return 'Private Life access is required'; }
-      const month = query.month || new Date().toISOString().slice(0, 7);
-      const start = new Date(`${month}-01T00:00:00`);
-      const end = new Date(start); end.setMonth(end.getMonth() + 1);
+      const month = query.month || new Date(Date.now()+8*3600000).toISOString().slice(0,7);
+      const start = new Date(`${month}-01T00:00:00+08:00`);
+      const next = new Date(`${month}-01T00:00:00Z`);
+      next.setUTCMonth(next.getUTCMonth()+1);
+      const end = new Date(next.getTime()-8*3600000);
+      const cursor=query.before?.split(':').map(Number);
+      const before=cursor?new Date(cursor[0]):undefined;
+      if(cursor&&(!cursor.every(Number.isSafeInteger)||!Number.isFinite(before?.getTime()))){set.status=400;return;}
       return db.query.pomodoroSessions.findMany({
-        where: and(eq(pomodoroSessions.ownerId, uid), gte(pomodoroSessions.startedAt, start), lt(pomodoroSessions.startedAt, end)),
-        orderBy: [desc(pomodoroSessions.startedAt)],
-        limit: 500,
+        where: and(eq(pomodoroSessions.ownerId, uid), gte(pomodoroSessions.startedAt, start), lt(pomodoroSessions.startedAt, end),
+          before&&cursor?or(lt(pomodoroSessions.startedAt,before),and(eq(pomodoroSessions.startedAt,before),lt(pomodoroSessions.id,cursor[1]))):undefined),
+        orderBy: [desc(pomodoroSessions.startedAt),desc(pomodoroSessions.id)],
+        limit: query.limit??500,
       });
-    }, { query: t.Object({ month: t.Optional(t.String({ pattern: '^\\d{4}-\\d{2}$' })) }) })
+    }, { query: t.Object({ month: t.Optional(t.String({ pattern: '^\\d{4}-(?:0[1-9]|1[0-2])$' })),
+      before:t.Optional(t.String({pattern:'^-?\\d{1,15}:[1-9]\\d{0,14}$'})),limit:t.Optional(t.Numeric({minimum:1,maximum:500,multipleOf:1})) }) })
     .post('/sessions', async ({ uid, lifeAccess, set, body }) => {
       if (!uid || !lifeAccess) { set.status = 403; return 'Private Life access is required'; }
       const startedAt = new Date(body.startedAt); const endedAt = new Date(body.endedAt);

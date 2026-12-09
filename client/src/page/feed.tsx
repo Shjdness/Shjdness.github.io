@@ -17,6 +17,7 @@ import { Button } from "../components/button";
 import { Tips } from "../components/tips";
 import { useLoginModal } from "../hooks/useLoginModal";
 import { readingStats } from "../utils/reading";
+import { articleSince } from "./blog-library";
 
 type Feed = {
   id: number;
@@ -225,13 +226,14 @@ export function FeedPage({ id, TOC, clean }: { id: string, TOC: () => JSX.Elemen
         {feed && !error && (
           <>
             <div className="xl:w-64" />
-            <main className="wauto">
+            <main className="wauto article-reading">
               <article
                 className="glass-panel rounded-2xl bg-w m-2 px-6 py-4"
                 aria-label={feed.title ?? "Unnamed"}
               >
-                <div className="flex justify-between">
+                <header className="article-reading-header">
                   <div>
+                    <h1 className="text-2xl font-bold t-primary text-pretty">{feed.title}</h1>
                     <div className="mt-1 mb-1 flex gap-1">
                       <p
                         className="text-gray-400 text-[12px]"
@@ -267,49 +269,30 @@ export function FeedPage({ id, TOC, clean }: { id: string, TOC: () => JSX.Elemen
                     <p className="text-[12px] text-gray-400 font-normal">
                       {t('reading.stats', { count: stats.characters, minutes: stats.minutes })}
                     </p>
-                    <div className="flex flex-row items-center">
-                      <h1 className="text-2xl font-bold t-primary break-all">
-                        {feed.title}
-                      </h1>
-                      <div className="flex-1 w-0" />
-                    </div>
                   </div>
-                  <div className="pt-2">
                     {(profile?.permission || (profile?.canWrite && profile.id === feed.uid)) && (
-                      <div className="flex gap-2">
+                      <details className="article-actions">
+                        <summary>管理文章</summary>
+                        <div>
                         {profile?.permission && (
-                          <button
-                            aria-label={top > 0 ? t("untop.title") : t("top.title")}
-                            onClick={topFeed}
-                            className={`flex-1 flex flex-col items-end justify-center px-2 py rounded-full transition ${top > 0 ? "bg-theme text-white hover:bg-theme-hover active:bg-theme-active" : "bg-secondary bg-button dark:text-neutral-400"}`}
-                          >
-                            <i className="ri-skip-up-line" />
-                          </button>
+                          <button type="button" onClick={topFeed}>{top>0?'取消置顶':'置顶文章'}</button>
                         )}
                         {profile?.id === feed.uid && <Link
-                          aria-label={t("edit")}
                           href={`/blog/notes/${feed.draft ? 'article-drafts' : 'published'}?id=${feed.id}`}
-                          className="flex-1 flex flex-col items-end justify-center px-2 py bg-secondary bg-button rounded-full transition"
                         >
-                          <i className="ri-edit-2-line dark:text-neutral-400" />
+                          编辑文章
                         </Link>}
-                        <button
-                          aria-label={t("delete.title")}
-                          onClick={deleteFeed}
-                          className="flex-1 flex flex-col items-end justify-center px-2 py bg-secondary bg-button rounded-full transition"
-                        >
-                          <i className="ri-delete-bin-7-line text-red-500" />
-                        </button>
-                      </div>
+                        <button type="button" onClick={deleteFeed}>删除文章</button>
+                        </div>
+                      </details>
                     )}
-                  </div>
-                </div>
+                </header>
                 <Markdown content={feed.content} />
                 <div className="mt-6 flex flex-col gap-2">
                   {feed.hashtags.length > 0 && (
                     <div className="flex flex-row flex-wrap gap-x-2">
                       {feed.hashtags.map(({ name }, index) => (
-                        <HashTag key={index} name={name} />
+                        <Link key={index} href={articleSince('','archive',name)}><HashTag name={name} /></Link>
                       ))}
                     </div>
                   )}

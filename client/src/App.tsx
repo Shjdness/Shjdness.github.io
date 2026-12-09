@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Helmet } from 'react-helmet'
 import { getCookie, removeCookie } from 'typescript-cookie'
-import { DefaultParams, PathPattern, Redirect, Route, Switch, useLocation } from 'wouter'
+import { DefaultParams, PathPattern, Redirect, Route, Switch, useLocation, useSearch } from 'wouter'
 import Footer from './components/footer'
 import { Header } from './components/header'
 import { AppearanceShell } from './components/appearance'
@@ -11,18 +11,16 @@ import { client } from './main'
 import { CallbackPage } from './page/callback'
 import { TOCHeader } from './components/toc-header'
 import { FeedsPage } from './page/feeds'
-import { TimelinePage } from './page/timeline'
 import { ClientConfigContext, ConfigWrapper, defaultClientConfig } from './state/config.tsx'
 import { Profile, ProfileContext } from './state/profile'
 import { headersWithAuth } from './utils/auth'
 import { Tips, TipsPage } from './components/tips.tsx'
 import { useTranslation } from 'react-i18next'
 import { HomePage } from './page/home.tsx'
-import { BlogHomePage } from './page/blog_home.tsx'
+import { articleSince,type ArticleView } from './page/blog-library'
 import { PomodoroProvider } from './state/pomodoro.tsx'
 import { accountIdFromToken } from './data/local-first'
 
-const GalleryPage = lazy(() => import('./page/gallery').then(module => ({ default: module.GalleryPage })))
 const FeedPage = lazy(() => import('./page/feed').then(module => ({ default: module.FeedPage })))
 const NotesPage = lazy(() => import('./page/notes').then(module => ({ default: module.NotesPage })))
 const PrivateLifePage = lazy(() => import('./page/life.tsx').then(module => ({ default: module.PrivateLifePage })))
@@ -102,10 +100,10 @@ function App() {
             <Switch>
             <Route path="/"><HomePage /></Route>
 
-            <RouteMe path="/blog"><BlogHomePage /></RouteMe>
+            <Route path="/blog"><ArticleRedirect view="latest" /></Route>
             <RouteMe path="/blog/articles"><FeedsPage /></RouteMe>
             <Route path="/blog/drafts"><Redirect to="/blog/notes/article-drafts" /></Route>
-            <RouteMe path="/blog/timeline"><TimelinePage /></RouteMe>
+            <Route path="/blog/timeline"><ArticleRedirect view="archive" /></Route>
             <Route path="/blog/diary"><Redirect to={/^#diary-[1-9]\d{0,14}$/.test(window.location.hash) ? '/blog/notes/diary?id=' + window.location.hash.slice(7) : '/blog/notes/diary'} /></Route>
             <Route path="/blog/memos"><Redirect to="/blog/notes/memo" /></Route>
             <RouteMe path="/blog/notes"><NotesPage /></RouteMe>
@@ -114,7 +112,8 @@ function App() {
             <RouteMe path="/blog/notes/draft"><NotesPage view="draft" /></RouteMe>
             <RouteMe path="/blog/notes/article-drafts"><NotesPage view="article-drafts" /></RouteMe>
             <RouteMe path="/blog/notes/published"><NotesPage view="published" /></RouteMe>
-            <RouteMe path="/blog/gallery"><GalleryPage /></RouteMe>
+            <Route path="/blog/gallery"><ArticleRedirect view="gallery" /></Route>
+            <Route path="/blog/tag/:name">{({name})=><ArticleRedirect view="archive" tag={name} />}</Route>
             <Route path="/blog/writing"><Redirect to="/blog/notes/article-drafts?id=new" /></Route>
             <Route path="/blog/writing/:id">{({id}) => <Redirect to={/^[1-9][0-9]{0,14}$/.test(id) ? '/blog/notes?id='+id : '/blog/notes/article-drafts'} />}</Route>
             <RouteWithIndex path="/blog/feed/:id">
@@ -124,12 +123,12 @@ function App() {
               {(params, TOC, clean) => <FeedPage id={params.alias || ""} TOC={TOC} clean={clean} />}
             </RouteWithIndex>
 
-            <Route path="/timeline"><Redirect to="/blog/timeline" /></Route>
-            <Route path="/hashtags"><Redirect to="/blog/timeline" /></Route>
+            <Route path="/timeline"><ArticleRedirect view="archive" /></Route>
+            <Route path="/hashtags"><ArticleRedirect view="archive" /></Route>
 
-            <Route path="/gallery"><Redirect to="/blog/gallery" /></Route>
+            <Route path="/gallery"><ArticleRedirect view="gallery" /></Route>
 
-            <Route path="/hashtag/:name"><Redirect to="/blog/timeline" /></Route>
+            <Route path="/hashtag/:name">{({name})=><ArticleRedirect view="archive" tag={name} />}</Route>
             <Route path="/writing"><Redirect to="/blog/writing" /></Route>
             <Route path="/writing/:id">{params => <Redirect to={`/blog/writing/${params.id || ''}`} />}</Route>
 
@@ -146,6 +145,7 @@ function App() {
             <RouteMe path="/life/check-in" paddingClassName='mx-4'><PrivateLifePage section="check-in" /></RouteMe>
             <RouteMe path="/life/calendar" paddingClassName='mx-4'><PrivateLifePage section="calendar" /></RouteMe>
             <RouteMe path="/life/year" paddingClassName='mx-4'><PrivateLifePage section="year" /></RouteMe>
+            <RouteMe path="/life/focus-history" paddingClassName='mx-4'><PrivateLifePage section="focus-history" /></RouteMe>
             <RouteMe path="/life/pomodoro" paddingClassName='mx-4'><PrivateLifePage section="pomodoro" /></RouteMe>
             <Route path="/life/rss"><PrivateLifePage section="rss" /></Route>
 
@@ -227,3 +227,7 @@ function RouteWithIndex({ path, children }:
 }
 
 export default App
+
+function ArticleRedirect({view,tag}:{view:ArticleView;tag?:string}) {
+  return <Redirect replace to={articleSince(useSearch(),view,tag)} />;
+}

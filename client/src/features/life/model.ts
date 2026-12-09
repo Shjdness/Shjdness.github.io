@@ -2,7 +2,7 @@ import { endpoint } from '../../main';
 import { accountIdFromToken, currentWritePause, pauseWrites, SyncPauseError,SyncConflictError } from '../../data/local-first';
 import { getCookie } from 'typescript-cookie';
 
-export type LifeSection = 'life' | 'todos' | 'habits' | 'calendar' | 'year' | 'pomodoro' | 'rss' | 'reports' | 'check-in' | 'plans';
+export type LifeSection = 'life' | 'todos' | 'habits' | 'calendar' | 'year' | 'pomodoro' | 'rss' | 'reports' | 'check-in' | 'plans' | 'focus-history';
 export type Habit = { id: number; name: string; description: string; color: string; active: number; clientKey?: string | null };
 export type Log = { habitId: number; date: string; completed: number };
 export type DailyNote = { id?: number; date: string; content: string; updatedAt: Date | string };

@@ -15,7 +15,7 @@ export function HomePage() {
         <h1>{process.env.NAME}</h1>
         <p className="home-motto">{process.env.DESCRIPTION}</p>
         <nav className="home-portals" aria-label="网站空间">
-          <Link href={mobile?'/blog/articles':'/blog'}><span><small>PUBLIC WRITING</small><strong>Blog</strong></span><i className="ri-arrow-right-line" /></Link>
+          <Link href="/blog/articles"><span><small>PUBLIC WRITING</small><strong>Blog</strong></span><i className="ri-arrow-right-line" /></Link>
           <Link href={mobile?'/life/todos':'/life'}><span><small>PRIVATE SPACE</small><strong>Life</strong></span><i className="ri-arrow-right-line" /></Link>
         </nav>
       </section>

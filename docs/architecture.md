@@ -6,22 +6,19 @@
 
 ```text
 Home                         /
-├── Blog                     /blog
-│   ├── Articles             /blog/articles
-│   ├── Timeline             /blog/timeline
-│   ├── Diary                /blog/diary
-│   ├── Memo                 /blog/memos
-│   ├── Drafts               /blog/drafts
-│   ├── Gallery              /blog/gallery
-│   ├── Writing              /blog/writing/:id?
+├── Blog                     /blog → /blog/articles
+│   ├── 文章                  /blog/articles（最新、归档、影集）
+│   ├── 笔记                  /blog/notes（记录、资料、文章管理）
 │   └── Article              /blog/feed/:id 或 /blog/:alias
 └── Life                     /life
-    ├── Overview / Todos     /life、/life/todos
-    ├── Habits               /life/habits
-    ├── Calendar / Year      /life/calendar、/life/year
-    ├── Pomodoro             /life/pomodoro
+    ├── 今天                  /life（每日三件事、待办、习惯、专注）
+    ├── 计划                  /life/todos、/life/calendar、/life/plans
+    ├── 回顾                  /life/reports、/life/year、/life/focus-history
+    ├── 习惯与番茄钟           /life/habits、/life/pomodoro
     └── RSS (YouTube only)   /life/rss
 ```
+
+旧公开归档、影集与标签链接转入文章对应视图。原有笔记、写作和文章链接继续可用。手机 Life 导航为待办、习惯、日历、RSS。影集只读取已发布、公开列出的文章配图字段，不请求正文接口或记录文章访问。专注历史按登录账号及北京时间月份分页，复用既有记录。
 
 Blog、Life、RSS、Writing 的业务样式分别位于 `client/src/styles/`；`index.css` 只承载站点壳层与通用组件，`base.css` 只承载 Tailwind 基础工具。页面不得再新建全局样式入口。Life 页面入口只负责鉴权和路由，实际功能位于 `client/src/features/life/`。
 
@@ -76,7 +73,7 @@ RSS 仅支持 YouTube 官方 Atom Feed。WebSub 负责低延迟通知，定时�
 
 `server/sql/` 是不可重写的迁移历史。即使某功能已退役，创建过相关表或做过清理的迁移仍用于从空库重建，因此不得作为废文件删除。
 
-涉及 D1 结构变更时，先部署 Worker/迁移，再发布 Pages；纯前端变更只需 Pages。部署入口为：
+涉及 D1 结构或前端所需 API 变更时，先部署 Worker，再发布 Pages。Pages 通过能力检查确认影集和专注历史 API 已就绪。部署入口如下。
 
 - `.github/workflows/deploy.yaml`：Worker 与 D1
 - `.github/workflows/pages.yaml`：测试、类型检查、前端构建与 Pages

@@ -109,6 +109,7 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
     const openNew = (kind:Kind) => navigate(`${base}/${kind==='article'?'article-drafts':kind}?id=new`);
     const groupedNew=group||related ? (isPlans?'plan:'+String(period??'month')+(icTemplate?':ic':''):'group:'+String(group)+':'+String(related??'')) : undefined;
     const openTemplate=(name:string)=>navigate(base+'/memo?'+new URLSearchParams({collection:name,id:'new'}));
+    const navItem=(item:NotesView)=><Link key={item} href={item==='all'?base:`${base}/${item}`} aria-current={!group&&view===item?'page':undefined}>{views[item]}</Link>;
     const currentGroupNew=()=>navigate(view==='published'?base+'/article-drafts?'+new URLSearchParams({collection:group??'',id:'new'}):workspaceLink('new'));
     useEffect(()=>{if(!active&&list.current)list.current.scrollTop=scroll.current;},[active]);
     useEffect(()=>{
@@ -141,9 +142,21 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
                 {isPlans?<><Link href="/life/plans" aria-current={!period?'page':undefined}>全部计划</Link>
                     <Link href="/life/plans?period=month" aria-current={period==='month'?'page':undefined}>月度</Link>
                     <Link href="/life/plans?period=quarter" aria-current={period==='quarter'?'page':undefined}>季度</Link></>:
-                    <>{(Object.keys(views) as NotesView[]).map(item => <Link key={item} href={item==='all'?base:`${base}/${item}`} aria-current={!group&&view===item?'page':undefined}>{views[item]}</Link>)}
-                    <WorkspaceCollections token={token} route={path} scope={view==='diary'?'diary':articleView?'blog':'memo'}
-                        selected={group} onChange={()=>setRefresh(value=>value+1)} /></>}
+                    <>{navItem('all')}
+                    <details className="notes-nav-section" open={!articleView&&!group}>
+                        <summary>记录</summary>
+                        {(['diary','memo','draft'] as const).map(navItem)}
+                        {view==='diary'&&<WorkspaceCollections token={token} route={path} scope="diary" onChange={()=>setRefresh(value=>value+1)} />}
+                    </details>
+                    <details className="notes-nav-section" open={!articleView&&(view==='memo'||Boolean(group))}>
+                        <summary>资料</summary>
+                        <WorkspaceCollections token={token} route={path} scope="memo" selected={articleView?undefined:group} onChange={()=>setRefresh(value=>value+1)} />
+                    </details>
+                    <details className="notes-nav-section" open={articleView}>
+                        <summary>文章管理</summary>
+                        {(['article-drafts','published'] as const).map(navItem)}
+                        {articleView&&<WorkspaceCollections token={token} route={path} scope="blog" selected={group} onChange={()=>setRefresh(value=>value+1)} />}
+                    </details></>}
                 {view==='diary' && <label>日期<input type="date" value={day} onChange={e=>setDay(e.target.value)} /></label>}
             </nav>
             <section className="notes-list" ref={list} onScroll={event=>{

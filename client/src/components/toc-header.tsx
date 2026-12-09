@@ -5,11 +5,12 @@ export function TOCHeader({ TOC }: { TOC: () => JSX.Element }) {
   const [isOpened, setIsOpened] = useState(false);
   return (
     <div className="lg:hidden">
-      <button onClick={() => setIsOpened(true)} className="w-10 h-10 rounded-full flex flex-row items-center justify-center">
+      <button type="button" aria-label="打开文章目录" onClick={() => setIsOpened(true)} className="w-10 h-10 rounded-full flex flex-row items-center justify-center">
         <i className="ri-menu-2-fill t-primary ri-lg" />
       </button>
       <ReactModal
         isOpen={isOpened}
+        contentLabel="文章目录"
         style={{
           content: {
             top: '50%', left: '50%', right: 'auto', bottom: 'auto',

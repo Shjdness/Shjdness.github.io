@@ -13,17 +13,20 @@ import { RssView } from '../features/life/rss';
 import { LifeReportsView } from '../features/life/reports';
 import { LifeCheckinView } from '../features/life/check-in';
 import { NotesPage } from './notes';
+import { FocusHistory } from '../features/life/focus-history';
+import { LifeWorkspaceTabs } from '../features/life/workspace';
 
 export function PrivateLifePage({ section }: { section: LifeSection }) {
   const profile = useContext(ProfileContext);
   if (!profile || !mayAccessLife(profile.role) || profile.id !== accountIdFromToken(getCookie('token'))) return <LifeDenied />;
-  return <LifeSectionPage key={profile.id} section={section} />;
+  return <LifeSectionPage key={profile.id} section={section} canReport={profile.role==='owner'} />;
 }
 
-function LifeSectionPage({ section }: { section: LifeSection }) {
+function LifeSectionPage({ section,canReport }: { section: LifeSection;canReport:boolean }) {
   if (section === 'life') return <LifeOverview />;
   if (section === 'reports') return <LifeReportsView />;
-  if (section === 'plans') return <NotesPage view="memo" isPlans />;
+  if (section === 'plans') return <><LifeWorkspaceTabs section="plans" canReport={canReport} /><NotesPage view="memo" isPlans /></>;
+  if (section === 'focus-history') return <FocusHistory />;
   if (section === 'check-in') return <LifeCheckinView />;
   if (section === 'todos') return <TodoView />;
   if (section === 'habits') return <HabitView />;
