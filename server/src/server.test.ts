@@ -19,8 +19,10 @@ describe('framework upgrade compatibility and security boundary',()=>{
     const prepare=vi.fn(()=>{throw Error('No database access for retired routes');});
     const fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);
     const token=await new SignJWT({id:1}).setProtectedHeader({alg:'HS256'}).sign(new TextEncoder().encode(env.JWT_SECRET));
-    for(const path of ['/life/reports/automation','/life/reports/history/1/analysis','/life/reports/mail/verification',
-      '/life/reports/selected-ai','/life/checkins/2026-12-09','/life/reports%2Fmail%2Fenabled']){
+    for(const path of ['/life/reports/automation','/life/reports/settings','/life/reports/ai-automation',
+      '/life/reports/history','/life/reports/history/1/analysis','/life/reports/history/1/checkin-analysis',
+      '/life/reports/mail/recipient','/life/reports/mail/verification','/life/reports/mail/verify',
+      '/life/reports/brief-mail','/life/reports/selected-ai','/life/checkins/2026-12-09','/life/reports%2Fmail%2Fenabled']){
       const response=await worker.fetch(new Request('https://api.invalid'+path,{method:'POST',body:'{',
         headers:{Origin:env.FRONTEND_URL,Authorization:'Bearer '+token,'Content-Type':'application/json'}}),{...env,DB:{prepare}});
       expect(response.status,path).toBe(410);

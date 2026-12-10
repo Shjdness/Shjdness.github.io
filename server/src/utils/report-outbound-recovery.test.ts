@@ -1,13 +1,11 @@
 import 'reflect-metadata';
 import {drizzle} from 'drizzle-orm/d1';
 import {SignJWT} from 'jose';
-import {expect,it,vi} from 'vitest';
+import {expect,it} from 'vitest';
 import * as schema from '../db/schema';
 import {mailFixture,now,seconds} from './report-mail-fixture';
 import {setReportAIConsent} from './report-ai-consent';
 import {runReportSchedule} from './report-jobs';
-import {runReportAISchedule,runConfiguredReportAI} from './report-ai-schedule';
-import {runReportMailSchedule,runConfiguredReportMail} from './report-mail-schedule';
 import {LifeBackupService} from '../services/life-backup';
 import {runRequestContext} from './di';
 import {validateBackup,encryptBackup,decryptBackup} from '../../../client/src/features/life/backup-format';
@@ -35,26 +33,5 @@ it('exports the real owner-scoped v2-v4 HTTP snapshots without operational proof
     }
     expect(f.sqlite.prepare('SELECT reserved_fen FROM life_report_ai_budget').get().reserved_fen).toBe(995);
     expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_report_ai_reservations').get().n).toBe(1);
-  }finally{f.sqlite.close();}
-});
-
-it('stops both configured external schedulers before D1 when the maintenance gate is closed',async()=>{
-  const db={prepare:vi.fn(()=>{throw Error('No D1 access while globally paused');})};
-  const env={DB:db,REPORT_OUTBOUND_PAUSED:'true',REPORT_MAIL_ENABLED:'true',DEEPSEEK_API_KEY:'synthetic-only'} as any;
-  expect(await runConfiguredReportAI(env)).toEqual({processed:0,failures:0});
-  expect(await runConfiguredReportMail(env)).toEqual({processed:0,failures:0});expect(db.prepare).not.toHaveBeenCalled();
-});
-
-it('restored flags alone cannot resume outbound work or spend, even with an existing ready report and keys',async()=>{
-  const f=await mailFixture();try{
-    await runReportSchedule(f.raw,now);
-    // Simulates legacy/raw preference restoration without operational consent.
-    f.sqlite.exec('UPDATE life_report_preferences SET ai_enabled=1,email_enabled=1');
-    const fetcher=vi.fn(async()=>{throw Error('Must not call AI');}),submit=vi.fn(async()=>({state:'accepted' as const,id:'unexpected'}));
-    expect(await runReportAISchedule({db:f.raw,apiKey:'synthetic-only',fetcher,now})).toEqual({processed:0,failures:0});
-    expect(await runReportMailSchedule({db:f.raw,vault:f.vault,provider:{identity:'mock-v1',submit},now})).toEqual({processed:0,failures:0});
-    expect(fetcher).not.toHaveBeenCalled();expect(submit).not.toHaveBeenCalled();
-    expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_report_ai_reservations').get().n).toBe(0);
-    expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_report_mail_admissions').get().n).toBe(0);
   }finally{f.sqlite.close();}
 });

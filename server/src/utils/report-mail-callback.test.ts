@@ -2,7 +2,6 @@ import {expect,it,vi} from 'vitest';
 import {mailFixture} from './report-mail-fixture';
 import {reportMailCallback,REPORT_MAIL_WEBHOOK_PATH,REPORT_MAIL_BREVO_WEBHOOK_PATH} from './report-mail-callback';
 import worker from '../_worker';
-import {reportMailProvider} from './report-mail-provider';
 import {requestReportVerification} from './report-mail-delivery';
 import {verifyReportRecipient,setReportEmailEnabled} from './report-mail-contacts';
 
@@ -22,10 +21,10 @@ it('rejects forged callbacks in the Worker before any D1/config initialization',
   expect((await reportMailCallback(new Request('https://api.example.invalid'+REPORT_MAIL_WEBHOOK_PATH),env)).status).toBe(405);
 });
 
-it('binds a real simulated Brevo submission, canonical IDs and recipient opt-out to the shared durable ledger',async()=>{
+it('binds an archived Brevo delivery, canonical IDs and recipient opt-out to the shared durable ledger',async()=>{
   const f=await mailFixture();try{
     await f.configure();let outboundText='';
-    const provider=reportMailProvider({kind:'brevo',identity:'mock-v1',apiKey:'synthetic-provider-key',from:'sender@example.invalid',fetcher:async(_url,init)=>{outboundText=JSON.parse(String(init.body)).textContent;return Response.json({messageId:'<fixture@relay.example.invalid>'});}});
+    const provider={identity:'mock-v1',async submit(message:{text:string}){outboundText=message.text;return {state:'accepted' as const,id:'fixture@relay.example.invalid'};}};
     expect(await requestReportVerification({db:f.raw,ownerId:1,vault:f.vault,provider})).toMatchObject({state:'accepted'});
     const proof=outboundText.match(/verify=([A-Za-z0-9_-]{43})/)![1];
     expect(await verifyReportRecipient({db:f.raw,ownerId:1,vault:f.vault,token:proof})).toMatchObject({verified:true});

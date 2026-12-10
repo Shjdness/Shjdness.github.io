@@ -1,53 +1,11 @@
-/* Keep the 1:2 Life overview on wide screens while allowing its left board
-   to reflow when that column itself is narrow. */
-.life-panel:has(.life-home-layout) { width: min(100%, 112rem); }
-.life-home-todos { container: todo-board / inline-size; }
-.life-home-todos > header { flex-wrap: wrap; }
-.life-home-todos > header a { white-space: nowrap; }
 .todo-compose input,
 .todo-list article > div,
 .todo-list article > div input { min-width: 0; }
 
-@container todo-board (max-width: 28rem) {
-  .todo-compose { grid-template-columns: minmax(0, 1fr) auto; }
-  .todo-compose select { grid-column: 1 / -1; }
-  .todo-filters .todo-search { flex-basis: 100%; }
-  .todo-list article { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .todo-list article > div { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
-  .todo-list article > div input { width: 100%; }
-  .todo-list article .todo-focus { grid-column: 2; justify-self: start; }
-  .todo-list article .todo-remove { grid-column: 3; grid-row: 1; }
-}
-
 @media (max-width: 640px) {
   .todo-compose { grid-template-columns: minmax(0, 1fr); }
   .todo-compose select { grid-column: auto; }
-  .life-home-todos .todo-compose { grid-template-columns: minmax(0, 1fr); }
-  .life-home-todos .todo-compose select { grid-column: auto; }
 }
-
-/* Tags and editor controls can contain user supplied text of arbitrary length. */
-.tag-picker,
-.tag-picker-options,
-.tag-filter-list,
-.inline-tag-filter { min-width: 0; }
-.tag-picker-option,
-.tag-filter-list > div { max-width: 100%; min-width: 0; }
-.tag-picker-option,
-.tag-filter-list > div { border-radius: .85rem; }
-.tag-picker-option > button:first-child,
-.tag-filter-list > div > button:first-child,
-.inline-tag-filter button {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: normal;
-  text-align: left;
-}
-.tag-picker-option > button:last-child,
-.tag-filter-list .tag-delete { flex: none; }
-.tag-picker-selected button { max-width: 100%; overflow-wrap: anywhere; }
-.tag-picker-create input { width: 100%; }
-.writing-actions > button { white-space: normal; }
 .feed-hashtag {
   display: inline-flex;
   align-items: baseline;
@@ -92,17 +50,8 @@
   .site-header .header-clock { display:none; }
 }
 @media (max-width:380px) { .site-header-home span { display:none; } }
-
-/* Phone-only feature selection. Desktop, routes, storage and permissions stay intact. */
-.mobile-life-nav { display:none; }
 @media (max-width:767px) {
-  .site-shell .mobile-secondary,
-  .site-shell .life-home-side > .life-reports-entry,
-  .site-shell .life-home-side > .today-basics,
-  .site-shell .life-home-side > .life-backup-row { display:none; }
+  .site-shell .mobile-secondary { display:none; }
   .site-header-nav { justify-content:stretch; }
   .site-header-nav .site-nav-link { flex:1 1 0; min-width:0; padding:.65rem .25rem; text-align:center; }
-  .mobile-life-nav { display:flex; gap:.15rem; margin:.4rem 0; padding:.25rem; border-radius:1rem; background:var(--surface-inner); }
-  .mobile-life-nav .site-nav-link { flex:1 1 0; min-width:0; padding:.65rem .25rem; text-align:center; }
-  .life-home-side .life-summary-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }

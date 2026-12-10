@@ -5,7 +5,6 @@ import {runReportSchedule} from './report-jobs';
 import {prepareReportMail} from './report-mail-prepare';
 import {submitReportDelivery,type ReportMailProvider} from './report-mail-delivery';
 import {PRIVATE_MAIL_MARKER} from './report-private-mail';
-import {runReportMailSchedule} from './report-mail-schedule';
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(now);});
 afterEach(()=>vi.useRealTimers());
 const secret=btoa(String.fromCharCode(...Array.from({length:32},(_,i)=>i+33)));
@@ -22,14 +21,13 @@ async function fixture(consent=true){
  const submit=(key:string,vault=details)=>submitReportDelivery({db:f.raw,ownerId:1,key,vault:f.vault,checkinVault:vault,provider,now});
  return {...f,details,sent,provider,prepare,submit,job};
 }
-it('prepares only ciphertext and sends one fixed rich report under competing cron ticks',async()=>{
+it('prepares only ciphertext and sends one fixed rich report under competing delivery claims',async()=>{
  const f=await fixture();try{
   const prepared=await f.prepare();if(!('key' in prepared))throw Error('No prepared key');
   expect(f.sqlite.prepare("SELECT message_json FROM life_report_mail_deliveries WHERE kind='report'").get().message_json).toBe(PRIVATE_MAIL_MARKER);
   const sealed=f.sqlite.prepare('SELECT * FROM life_report_private_messages').get();expect(JSON.stringify(sealed)).not.toContain('PRIVATE');
   f.sqlite.exec("UPDATE daily_basics SET content='CHANGED AFTER SNAPSHOT'");
-  const options={db:f.raw,vault:f.vault,checkinVault:f.details,provider:f.provider,now};
-  await Promise.all(Array.from({length:5},()=>runReportMailSchedule(options)));
+  await Promise.all(Array.from({length:5},()=>f.submit(prepared.key)));
   expect(f.sent).toHaveLength(1);expect(f.sent[0].text).toContain('PRIVATE MORNING PRIORITY');expect(f.sent[0].text).toContain('PRIVATE TASK NAME');expect(f.sent[0].text).not.toContain('CHANGED AFTER SNAPSHOT');
   expect(f.sqlite.prepare('SELECT count(*) n FROM life_report_mail_admissions').get().n).toBe(1);
   expect((await f.prepare()).state).toBe('accepted');expect(f.sqlite.prepare('SELECT sealed_json FROM life_report_private_messages').get().sealed_json).toBe(sealed.sealed_json);

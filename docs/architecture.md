@@ -20,7 +20,9 @@ Home                         /
 
 旧公开归档、影集与标签链接转入文章对应视图。原有笔记、写作和文章链接继续可用。桌面和手机的 Life 导航统一为待办、习惯、日历、RSS。旧年历和专注历史链接转入日历。影集只读取已发布、公开列出的文章配图字段，不请求正文接口或记录文章访问。
 
-Blog、Life、RSS、Writing 的业务样式分别位于 `client/src/styles/`；`index.css` 只承载站点壳层与通用组件，`base.css` 只承载 Tailwind 基础工具。页面不得再新建全局样式入口。Life 页面入口只负责鉴权和路由，实际功能位于 `client/src/features/life/`。
+Blog、Life、RSS 和笔记的业务样式位于 `client/src/styles/`。`index.css` 承载站点壳层与通用组件，`base.css` 加载 Tailwind 基础工具。Life 页面入口负责鉴权和路由，实际功能位于 `client/src/features/life/`。
+
+Life 报告和生活记录走只读档案接口。旧客户端写请求在 Worker 返回 `410 LIFE_ARCHIVE_READ_ONLY`，只保留旧投递的认证回执用于对账。Worker 定时任务负责私密笔记备份。发布门禁检查只读档案、备份与在用功能。
 
 ## 前端分层
 

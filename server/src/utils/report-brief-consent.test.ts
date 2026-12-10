@@ -23,7 +23,7 @@ it('requires independent explicit consent, preserves epoch on retries and confli
   await expect(setBriefConsent({...options,owner:3})).rejects.toThrow('Owner access');
  }finally{f.sqlite.close();}
 });
-it('exposes only owner state and allows withdrawal with no key or paused outbound',async()=>{
+it('reads only the current owner’s historical mail preferences',async()=>{
  const f=await mailFixture();try{
   await setBriefConsent({db:f.raw,owner:1,enabled:true,baseRevision:0,allowNamedMail:true,now});
   const db=drizzle(f.raw,{schema}),env={DB:f.raw,JWT_SECRET:'synthetic-brief-consent-32chars',REPORT_OUTBOUND_PAUSED:'true',RIN_GITHUB_CLIENT_ID:'fixture',RIN_GITHUB_CLIENT_SECRET:'fixture'} as any;
@@ -36,8 +36,6 @@ it('exposes only owner state and allows withdrawal with no key or paused outboun
   for(const owner of [null,3]){const response=await send(owner);expect(response.status).toBe(403);expect(response.headers.get('cache-control')).toContain('no-store');}
   expect(await (await send(2)).json()).toMatchObject({ownerId:2,enabled:false});
   expect(await (await send(1)).json()).toMatchObject({ownerId:1,enabled:true,configured:false,paused:true});
-  expect((await send(1,{enabled:true,baseRevision:1,allowNamedMail:true})).status).toBe(503);
-  expect(await (await send(1,{enabled:false,baseRevision:1})).json()).toMatchObject({ownerId:1,enabled:false,saved:true,revision:2});
-  expect((await send(1,{enabled:false,baseRevision:2,scopeVersion:1})).status).toBe(422);
+  expect((await send(1,{enabled:false,baseRevision:1})).status).toBe(404);
  }finally{f.sqlite.close();}
 });

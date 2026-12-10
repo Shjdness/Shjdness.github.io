@@ -47,11 +47,10 @@ it('CAS updates preserve drafts, retry once, bound history and isolate owners wi
     const before=f.sqlite.prepare('SELECT count(*) AS n FROM life_report_analyses').get().n;expect(before).toBe(0);
   }finally{f.sqlite.close();}
 });
-it('protects all routes, validates fields and safely disables new storage when key is lost',async()=>{
-  const f=fixture();try{for(const id of [undefined,3])for(const [path,body] of [['/status',undefined],['',undefined],['/2026-11-01',undefined],['/2026-11-01',{baseRevision:0,clientKey:key(),record:sample()}]] as const){const r=await f.request(id,path,body);expect(r.status).toBe(403);expect(r.headers.get('cache-control')).toContain('no-store');}
-    const invalid=await f.request(1,'/2026-11-01',{baseRevision:0,clientKey:key(),record:{...sample(),ownerId:2}});expect([400,422]).toContain(invalid.status);
-    const body={baseRevision:0,clientKey:key(),record:sample()};const saved=await f.request(1,'/2026-11-01',body);expect(saved.status,await saved.text()).toBe(200);expect((await (await f.request(2,'/2026-11-01')).json()).record).toBeNull();
-    f.env.LIFE_CHECKIN_KEY=undefined;const status=await f.request(1,'/status');expect(await status.json()).toMatchObject({configured:false});expect((await f.request(1,'/2026-11-01')).status).toBe(503);expect((await f.request(1,'/2026-11-01',body)).status).toBe(503);expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_checkins').get().n).toBe(1);
+it('protects archived reads and handles a missing key without mutating history',async()=>{
+  const f=fixture();try{for(const id of [undefined,3])for(const path of ['/status','','/2026-11-01','/2026-11-01/revisions']){const r=await f.request(id,path);expect(r.status).toBe(403);expect(r.headers.get('cache-control')).toContain('no-store');}
+    const vault=await checkinVault(secret);await saveCheckin(f.raw,vault,1,'2026-11-01',{baseRevision:0,clientKey:key(),value:sample()});expect((await f.request(1,'/2026-11-01')).status).toBe(200);expect((await (await f.request(2,'/2026-11-01')).json()).record).toBeNull();
+    f.env.LIFE_CHECKIN_KEY=undefined;const status=await f.request(1,'/status');expect(await status.json()).toMatchObject({configured:false});expect((await f.request(1,'/2026-11-01')).status).toBe(503);expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_checkins').get().n).toBe(1);
   }finally{f.sqlite.close();}
 });
 it('exports a portable encrypted v5 backup, resets grants and restores facts under a new key without resetting spend',async()=>{
@@ -73,11 +72,6 @@ it('exports a portable encrypted v5 backup, resets grants and restores facts und
     const altered=structuredClone(backup);(altered.data.lifeCheckins[0] as CheckinBackupRow).record.items[0].ai=true;altered.sha256=await reportDigest(JSON.stringify(altered.data));await expect(validateBackup(altered,1)).rejects.toThrow();
     expect(()=>validateCheckinBackup([row],[row,row],1)).toThrow();
     f.env.LIFE_CHECKIN_KEY=undefined;const lost=await runRequestContext(f.env,f.db,()=>service.handle(new Request('http://localhost/life/backup?version=5',{headers:{Authorization:'Bearer '+token}})));expect(lost.status).toBe(503);expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_checkins').get().n).toBe(1);
-  }finally{f.sqlite.close();}
-});
-it('preserves source identity, rejects duplicate and cross-owner references without changing original projects',async()=>{
-  const f=fixture();try{f.sqlite.exec("INSERT INTO habits(id,owner_id,name) VALUES(101,1,'owned fixture'),(102,2,'other fixture')");const value=sample();value.items[0].source={kind:'habit',id:102};const rejected=await f.request(1,'/2026-10-30',{record:value,baseRevision:0,clientKey:key()});expect(rejected.status).toBe(400);expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_checkins').get().n).toBe(0);
-    value.items[0].source.id=101;expect((await f.request(1,'/2026-10-30',{record:value,baseRevision:0,clientKey:key()})).status).toBe(200);expect(f.sqlite.prepare('SELECT name FROM habits WHERE id=101').get().name).toBe('owned fixture');expect(projectCheckin(value,'2026-10-30','email')?.items[0]).not.toHaveProperty('source');value.items.push({...value.items[0],key:key()});expect(()=>checkinValue(value,'2026-10-30')).toThrow();
   }finally{f.sqlite.close();}
 });
 it('does not overwrite an unreadable record with a syntactically valid wrong key or leave partial history after failure',async()=>{

@@ -128,29 +128,22 @@ jobs:
           snapshot_ready=0
           for attempt in $(seq 1 12); do
             capabilities="$(curl --fail --silent --show-error --connect-timeout 10 --max-time 15 "$API_URL/reliability/capabilities" || true)"
-            if echo "$capabilities" | grep -Fq '"transactionalBackup":true' && echo "$capabilities" | grep -Fq '"atomicTagCreation":true' && echo "$capabilities" | grep -Fq '"conditionalDraftDelete":true' && echo "$capabilities" | grep -Fq '"reportQQSMTPV1":true'; then snapshot_ready=1; break; fi
+            if echo "$capabilities" | grep -Fq '"transactionalBackup":true' && echo "$capabilities" | grep -Fq '"atomicTagCreation":true' && echo "$capabilities" | grep -Fq '"conditionalDraftDelete":true'; then snapshot_ready=1; break; fi
             sleep 5
           done
           if [ "$snapshot_ready" != "1" ]; then echo 'Transactional backup API was not ready' >&2; exit 1; fi
-          curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "$API_URL/reliability/capabilities" | grep -Fq '"reportQQSMTPV1":true'
-          curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "$API_URL/reliability/capabilities" | grep -Fq '"reportFixedCaptureV1":true'
-          test "$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$API_URL/life/reports/preview")" = "403"
           test "$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$API_URL/life/reports/mail")" = "403"
-          test "$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$API_URL/life/reports/ai-automation")" = "403"
           curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "$API_URL/reliability/capabilities" | grep -Fq '"lifeCheckinsV1":true'
           curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "$API_URL/reliability/capabilities" | grep -Fq '"reportCheckinSnapshotsV1":true'
-          curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "$API_URL/reliability/capabilities" | grep -Fq '"reportSelectedAIV2":true'
-          curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "$API_URL/reliability/capabilities" | grep -Fq '"reportRssCaptureV1":true'
           curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "$API_URL/reliability/capabilities" | grep -Fq '"dailyPlansV1":true'
-          curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "$API_URL/reliability/capabilities" | grep -Fq '"reportPrivateMailV1":true'
-          curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "$API_URL/reliability/capabilities" | grep -Fq '"reportSelectedAutomationV1":true'
-          test "$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$API_URL/life/reports/selected-ai")" = "403"
-          test "$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$API_URL/life/reports/brief-mail")" = "403"
           test "$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$API_URL/life/reports/history/1/brief")" = "403"
           test "$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$API_URL/life/reports/history/1/checkin-analysis")" = "403"
           test "$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$API_URL/life/reports/history/1/checkins")" = "403"
           test "$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$API_URL/life/checkins/status")" = "403"
           test "$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$API_URL/life/backup?version=5")" = "403"
+          archive="$(curl --fail --silent --show-error --max-time 20 "$API_URL/life-archive-capabilities")"
+          echo "$archive" | grep -Fq '"readOnly":true'
+          echo "$archive" | grep -Fq '"reportBackupV5":true'
           private_cache_ready=0
           for attempt in $(seq 1 12); do
             headers="$(curl --silent --show-error --max-time 15 --dump-header - --output /dev/null "$API_URL/life/todos" || true)"

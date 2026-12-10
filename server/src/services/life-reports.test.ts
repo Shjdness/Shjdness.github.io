@@ -55,69 +55,41 @@ function fixture(){
 
 it('protects all report history/settings/status routes and discloses only secret presence to the owner',async()=>{
   const f=fixture();try{
-    const patch={dailyTime:'09:00',weeklyTime:'09:30',weeklyDay:1,baseRevision:0};
-    for(const owner of [undefined,3,4])for(const [path,body] of [['/ai-automation',undefined],['/ai-automation',{enabled:true,allowNumericAnalysis:true,baseRevision:0}],['/status',undefined],['/jobs',undefined],['/automation',{dailyEnabled:true,weeklyEnabled:true,baseRevision:0}],['/settings',undefined],['/settings',patch],['/history',undefined],['/history',{kind:'daily'}],['/history/1',undefined],['/history/1/analysis',undefined],['/history/1/analysis',{allowNumericAnalysis:true}]] as const){
-      const result=await f.request(owner,path,body);expect(result.status).toBe(403);expect(result.headers.get('cache-control')).toContain('no-store');
+    for(const owner of [undefined,3,4])for(const path of ['/ai-automation','/status','/jobs','/settings','/history','/history/1','/history/1/analysis']){
+      const result=await f.request(owner,path);expect(result.status).toBe(403);expect(result.headers.get('cache-control')).toContain('no-store');
     }
     expect(f.batch).not.toHaveBeenCalled();
     f.env.DEEPSEEK_API_KEY='synthetic-private-key-never-disclosed';
     const status=await f.request(1,'/status');expect(status.status).toBe(200);
     const text=await status.text();expect(text).not.toContain(f.env.DEEPSEEK_API_KEY);
-    expect(JSON.parse(text)).toMatchObject({ownerId:1,deepseekConfigured:true,apiVerified:false,aiEnabled:false,emailEnabled:false,monthlyBudgetFen:1000});
+    expect(JSON.parse(text)).toMatchObject({ownerId:1,deepseekConfigured:true,apiVerified:false,aiEnabled:false,emailEnabled:false,monthlyBudgetFen:1000,schedulerAvailable:false,manualAIAvailable:false});
   }finally{f.sqlite.close();}
 });
-it('requires selected-module approval, exposes actual input only to owner and reuses paid results on refresh',async()=>{
+it('reads selected history for its owner with outbound analysis disabled',async()=>{
  const f=fixture(),key=btoa(String.fromCharCode(...Array.from({length:32},(_,i)=>i+77))),fetcher=vi.spyOn(globalThis,'fetch');try{
   f.env.LIFE_CHECKIN_KEY=key;f.env.DEEPSEEK_API_KEY='synthetic-selected-key-not-disclosed';const vault=await checkinVault(key),now=new Date(),period=reportWindow('daily',now),record=emptyCheckin();record.state='confirmed';record.items=[{key:crypto.randomUUID(),kind:'habit',source:null,name:'approved fixture habit',note:'',result:'unrecorded',ai:true,email:false}];await saveCheckin(f.raw,vault,1,period.fromDate,{value:record,baseRevision:0,clientKey:crypto.randomUUID()},now.getTime()-1000);const saved=await saveReportWithCheckins(f.raw,vault,1,period,now),path='/history/'+saved.id+'/checkin-analysis';
   for(const owner of [undefined,3,4]){const denied=await f.request(owner,path);expect(denied.status).toBe(403);expect(denied.headers.get('cache-control')).toContain('no-store');}expect((await f.request(2,path)).status).toBe(404);
-  const info=await f.request(1,path);expect(info.status).toBe(200);const body=await info.json();expect(body).toMatchObject({scopeVersion:2,available:true,mailSafe:false,state:'none'});expect(body.snapshot.sources).toBeUndefined();expect(JSON.stringify(body)).not.toContain('hmac');expect(JSON.stringify(body)).not.toContain(f.env.DEEPSEEK_API_KEY);
-  expect((await f.request(1,path,{allowNumericAnalysis:true})).status).toBe(422);expect(fetcher).not.toHaveBeenCalled();
-  const analysis={version:1,summary:'合成观察。',modules:{habits:{status:'observed',observations:[{text:'结果尚未记录。',evidence:['H1']}],actions:[]},checkins:{status:'insufficient',observations:[],actions:[]},diet:{status:'insufficient',observations:[],actions:[]},routine:{status:'insufficient',observations:[],actions:[]}}};fetcher.mockResolvedValue(Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(analysis)}}]}));const result=await f.request(1,path,{scopeVersion:2,allowSelectedModules:true});expect(result.status).toBe(200);expect(await result.json()).toMatchObject({state:'succeeded',analysis});expect(fetcher).toHaveBeenCalledOnce();expect(await (await f.request(1,path)).json()).toMatchObject({available:false,state:'succeeded'});expect(await (await f.request(1,path,{scopeVersion:2,allowSelectedModules:true})).json()).toMatchObject({state:'succeeded'});expect(fetcher).toHaveBeenCalledOnce();f.env.REPORT_OUTBOUND_PAUSED='true';expect((await f.request(1,path,{scopeVersion:2,allowSelectedModules:true})).status).toBe(503);
+  const info=await f.request(1,path);expect(info.status).toBe(200);const body=await info.json();expect(body).toMatchObject({scopeVersion:2,available:false,unavailableReason:'archive-read-only',mailSafe:false,state:'none'});expect(body.snapshot.sources).toBeUndefined();expect(JSON.stringify(body)).not.toContain('hmac');expect(JSON.stringify(body)).not.toContain(f.env.DEEPSEEK_API_KEY);
+  expect((await f.request(1,path,{scopeVersion:2,allowSelectedModules:true})).status).toBe(404);
+  expect(fetcher).not.toHaveBeenCalled();
  }finally{fetcher.mockRestore();f.sqlite.close();}
 });
 
 it('saves only server-generated facts once per complete period and keeps history owner-scoped',async()=>{
   const f=fixture();try{
-    const first=await (await f.request(1,'/history',{kind:'daily'})).json();
-    expect(first).toMatchObject({saved:true,created:true,ownerId:1});
+    const first=await saveReportSnapshot(f.raw,1,await previewLifeReport(f.raw,1,'daily'));
+    expect(first.created).toBe(true);
     f.sqlite.exec("INSERT INTO life_todos(owner_id,content,type,completed,completed_at) VALUES(1,'new later fixture','success',1,unixepoch()-86400)");
-    const retry=await (await f.request(1,'/history',{kind:'daily'})).json();
-    expect(retry).toMatchObject({saved:true,created:false,id:first.id,sha256:first.sha256,report:first.report});
+    const retry=await saveReportSnapshot(f.raw,1,await previewLifeReport(f.raw,1,'daily'));
+    expect(retry).toMatchObject({created:false,id:first.id,sha256:first.sha256,report:first.report});
     expect((await f.request(2,'/history/'+first.id)).status).toBe(404);
     expect(await (await f.request(2,'/history')).json()).toMatchObject({ownerId:2,items:[]});
     expect(await (await f.request(1,'/history/'+first.id)).json()).toMatchObject({ownerId:1,id:first.id,report:first.report});
     const list=await (await f.request(1,'/history')).json();expect(list.items).toHaveLength(1);expect(list.items[0]).not.toHaveProperty('snapshot_json');
     const query=f.sqlite.prepare('EXPLAIN QUERY PLAN SELECT id FROM life_reports WHERE owner_id=? AND id<? ORDER BY id DESC LIMIT 21').all(1,Number.MAX_SAFE_INTEGER).map((r:any)=>r.detail).join(' ');
     expect(query).toContain('life_reports_owner_id');
-    expect(f.sqlite.prepare("SELECT reserved FROM rss_write_budget WHERE day LIKE 'reports:%'").get()).toMatchObject({reserved:8});
   }finally{f.sqlite.close();}
 });
-it('prevents early/manual RSS bypass, preserves previews, and saves after refresh or deadline',async()=>{
- const f=fixture();vi.useFakeTimers({toFake:['Date']});try{
-  vi.setSystemTime(new Date('2026-11-02T20:59:59Z'));const early=await f.request(2,'/history',{kind:'daily'});expect(early.status).toBe(503);expect(await early.json()).toMatchObject({code:'REPORT_CAPTURE_NOT_READY',captureTime:'05:00'});expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_reports').get().n).toBe(0);expect((await f.request(2,'/preview?kind=daily')).status).toBe(200);
-  vi.setSystemTime(new Date('2026-11-02T21:00:00Z'));const waiting=await f.request(2,'/history',{kind:'daily'});expect(waiting.status).toBe(503);expect(await waiting.json()).toMatchObject({code:'REPORT_RSS_REFRESH_PENDING',captureDeadline:'07:30'});
-  vi.setSystemTime(new Date('2026-11-02T23:30:00Z'));expect((await f.request(2,'/history',{kind:'daily'})).status).toBe(200);expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_reports').get().n).toBe(1);
- }finally{vi.useRealTimers();f.sqlite.close();}
-});
-
-it('uses revision-aware preferences, does not rewrite retries or enable external activity, and pauses writes on budget exhaustion',async()=>{
-  const f=fixture();try{
-    const original=await (await f.request(1,'/settings')).json();expect(original.preferences.revision).toBe(0);
-    const patch={dailyTime:'09:00',weeklyTime:'10:00',weeklyDay:2,baseRevision:0};
-    const changed=await (await f.request(1,'/settings',patch)).json();expect(changed).toMatchObject({saved:true,preferences:{revision:1,dailyTime:'09:00'}});
-    const retry=await (await f.request(1,'/settings',patch)).json();expect(retry.preferences.revision).toBe(1);
-    const stale=await f.request(1,'/settings',{...patch,dailyTime:'11:00'});expect(stale.status).toBe(409);
-    expect((await stale.json()).preferences.dailyTime).toBe('09:00');
-    expect((await f.request(1,'/settings',{...patch,dailyTime:'29:00',baseRevision:1})).status).toBe(422);
-    expect(f.sqlite.prepare('SELECT email_enabled,ai_enabled,daily_enabled,weekly_enabled FROM life_report_preferences WHERE owner_id=1').get()).toMatchObject({email_enabled:0,ai_enabled:0,daily_enabled:0,weekly_enabled:0});
-    expect((await (await f.request(2,'/settings')).json()).preferences.revision).toBe(0);
-    f.sqlite.exec("UPDATE rss_write_budget SET reserved=2000 WHERE day LIKE 'reports:%'");
-    const paused=await f.request(1,'/settings',{...patch,dailyTime:'11:00',baseRevision:1});expect(paused.status).toBe(503);expect((await paused.json()).paused).toBe(true);
-    expect((await f.request(2,'/history',{kind:'daily'})).status).toBe(503);
-    expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_reports').get()).toMatchObject({n:0});
-  }finally{f.sqlite.close();}
-});
-
 it('paginates history with an owner index and no duplicate or other-owner rows',async()=>{
   const f=fixture();try{
     for(let day=0;day<22;day++){
@@ -129,16 +101,6 @@ it('paginates history with an owner index and no duplicate or other-owner rows',
     const second=await (await f.request(1,'/history?before='+first.nextBefore)).json();expect(second.items).toHaveLength(2);expect(second.nextBefore).toBeNull();
     expect(new Set([...first.items,...second.items].map((r:any)=>r.id)).size).toBe(22);
     expect((await f.request(1,'/history?before=9999999999999999')).status).toBe(400);
-  }finally{f.sqlite.close();}
-});
-
-it('allows one of two competing settings changes and rejects the stale one without silently replacing it',async()=>{
-  const f=fixture();try{
-    const patch={dailyTime:'12:00',weeklyTime:'10:00',weeklyDay:3,baseRevision:0};
-    const replies=await Promise.all([f.request(1,'/settings',patch),f.request(1,'/settings',{...patch,dailyTime:'13:00'})]);
-    expect(replies.map(r=>r.status).sort()).toEqual([200,409]);
-    const current=await (await f.request(1,'/settings')).json();expect(current.preferences.revision).toBe(1);
-    const successful=await replies.find(r=>r.status===200)!.json();expect(current.preferences).toEqual(successful.preferences);
   }finally{f.sqlite.close();}
 });
 
@@ -181,67 +143,4 @@ it('denies anonymous/member/trusted requests, scopes owner identities, and marks
     for(const id of [1,2]){const response=await get(id,'?kind=weekly');expect(response.status).toBe(200);expect(response.headers.get('cache-control')).toContain('private');expect(await response.json()).toMatchObject({ownerId:id,period:{kind:'weekly'}});}
     expect((await get(1,'?kind=invalid')).status).toBe(422);
   }finally{f.sqlite.close();}
-});
-
-
-it('requires explicit numeric consent, scopes analysis to saved owner reports and never repeats a paid call',async()=>{
-  const f=fixture();const provider=vi.fn(async(_url:string,_init:RequestInit)=>Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({summary:'合成数字分析。',observations:[],actions:[]})}}]}));
-  vi.stubGlobal('fetch',provider);
-  try{
-    f.env.DEEPSEEK_API_KEY='synthetic-key-only';
-    const saved=await saveReportSnapshot(f.raw,1,await previewLifeReport(f.raw,1,'daily'));
-    expect((await f.request(2,`/history/${saved.id}/analysis`)).status).toBe(404);
-    expect((await f.request(2,`/history/${saved.id}/analysis`,{allowNumericAnalysis:true})).status).toBe(404);
-    expect((await f.request(1,`/history/${saved.id}/analysis`,{})).status).toBe(422);
-    expect((await f.request(1,`/history/${saved.id}/analysis`,{allowNumericAnalysis:true,diaryBody:'forbidden fixture'})).status).toBe(422);
-    expect(await (await f.request(1,`/history/${saved.id}/analysis`)).json()).toMatchObject({ownerId:1,reportId:saved.id,state:'none'});
-    const generated=await f.request(1,`/history/${saved.id}/analysis`,{allowNumericAnalysis:true});expect(generated.status).toBe(200);
-    expect(await generated.json()).toMatchObject({ownerId:1,reportId:saved.id,state:'succeeded',analysis:{summary:'合成数字分析。'}});
-    const again=await f.request(1,`/history/${saved.id}/analysis`,{allowNumericAnalysis:true});expect((await again.json()).state).toBe('succeeded');
-    expect(provider).toHaveBeenCalledOnce();
-    const body=JSON.parse(provider.mock.calls[0][1].body as string);
-    expect(Object.values(JSON.parse(body.messages[1].content)).every(Number.isSafeInteger)).toBe(true);
-    const status=await (await f.request(1,'/status')).json();expect(status).toMatchObject({reservedMonthlyFen:5,aiEnabled:false,emailEnabled:false});
-  }finally{vi.unstubAllGlobals();f.sqlite.close();}
-});
-
-
-it('isolates automation settings and job lists, rejects stale changes and never enables paid AI or mail',async()=>{
-  const f=fixture();try{
-    const first=await f.request(1,'/automation',{dailyEnabled:true,weeklyEnabled:true,baseRevision:0});
-    expect(first.status).toBe(200);expect(await first.json()).toMatchObject({saved:true,automationEnabled:true,preferences:{dailyEnabled:true,weeklyEnabled:true,revision:1}});
-    const stale=await f.request(1,'/automation',{dailyEnabled:false,weeklyEnabled:false,baseRevision:0});expect(stale.status).toBe(409);
-    expect(await (await f.request(2,'/settings')).json()).toMatchObject({preferences:{dailyEnabled:false,weeklyEnabled:false}});
-    expect(await (await f.request(1,'/status')).json()).toMatchObject({schedulerAvailable:true,automationEnabled:true,aiEnabled:false,emailEnabled:false});
-    expect(await (await f.request(2,'/jobs')).json()).toMatchObject({ownerId:2,items:[]});
-    const paused=await f.request(1,'/automation',{dailyEnabled:false,weeklyEnabled:false,baseRevision:1});expect(paused.status).toBe(200);
-    expect(await paused.json()).toMatchObject({preferences:{revision:2,dailyEnabled:false,weeklyEnabled:false}});
-    expect(f.sqlite.prepare('SELECT ai_enabled,email_enabled FROM life_report_preferences WHERE owner_id=1').get()).toMatchObject({ai_enabled:0,email_enabled:0});
-    expect((await f.request(1,'/automation',{dailyEnabled:true,weeklyEnabled:true,baseRevision:2,emailEnabled:true})).status).toBe(422);
-  }finally{f.sqlite.close();}
-});
-
-it('requires explicit numeric automation consent, scopes settings, never calls AI on save, and allows pause without keys or activity budget',async()=>{
-  const f=fixture(),network=vi.spyOn(globalThis,'fetch').mockRejectedValue(Error('No provider requests in settings tests'));
-  try{
-    expect((await f.request(1,'/ai-automation',{enabled:true,allowNumericAnalysis:true,baseRevision:0})).status).toBe(503);
-    f.env.DEEPSEEK_API_KEY='private-fixture-ai-key-not-returned';
-    f.env.REPORT_OUTBOUND_PAUSED='true';
-    expect((await f.request(1,'/ai-automation',{enabled:true,allowNumericAnalysis:true,baseRevision:0})).status).toBe(503);
-    expect((await f.request(1,'/history/1/analysis',{allowNumericAnalysis:true})).status).toBe(503);
-    expect(await (await f.request(1,'/status')).json()).toMatchObject({manualAIAvailable:false});
-    expect(await (await f.request(1,'/ai-automation')).json()).toMatchObject({paused:true});
-    delete f.env.REPORT_OUTBOUND_PAUSED;
-    expect((await f.request(1,'/ai-automation',{enabled:true,baseRevision:0})).status).toBe(409);
-    const enabled=await f.request(1,'/ai-automation',{enabled:true,allowNumericAnalysis:true,baseRevision:0});
-    expect(enabled.status).toBe(200);expect(await enabled.json()).toMatchObject({ownerId:1,saved:true,enabled:true,revision:1});
-    expect(await (await f.request(1,'/status')).json()).toMatchObject({aiEnabled:true});
-    const status=await (await f.request(1,'/ai-automation')).text();expect(status).not.toContain(f.env.DEEPSEEK_API_KEY);
-    expect(JSON.parse(status)).toMatchObject({ownerId:1,enabled:true,configured:true,scope:'statistics',monthlyBudgetFen:1000,reservedMonthlyFen:0,revision:1});
-    expect(await (await f.request(2,'/ai-automation')).json()).toMatchObject({ownerId:2,enabled:false,revision:0});
-    expect((await f.request(1,'/ai-automation',{enabled:false,baseRevision:0})).status).toBe(409);
-    delete f.env.DEEPSEEK_API_KEY;f.sqlite.exec("UPDATE rss_write_budget SET reserved=2000 WHERE day LIKE 'reports:%'");
-    expect(await (await f.request(1,'/ai-automation',{enabled:false,baseRevision:1})).json()).toMatchObject({ownerId:1,saved:true,enabled:false,revision:2,enabledAt:null});
-    expect(f.sqlite.prepare('SELECT count(*) AS n FROM life_report_ai_reservations').get()).toMatchObject({n:0});expect(network).not.toHaveBeenCalled();
-  }finally{f.sqlite.close();network.mockRestore();}
 });

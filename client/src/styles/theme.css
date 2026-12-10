@@ -41,7 +41,7 @@ html[data-color-mode] .ReactModalPortal :is(.bg-w, .glass-panel):not(input, text
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(118%);
   color: var(--ink);
 }
-html[data-color-mode] .site-shell :is(.life-home-todos, .today-basics, .life-summary-grid > a, .life-overview-detail section, .todo-entry, .tag-picker, .writing-kind, .habit-row, .calendar-detail, .year-overview article, .year-heatmap, .monthly-strip, .home-portals a) {
+html[data-color-mode] .site-shell :is(.todo-entry, .habit-row, .calendar-detail, .home-portals a) {
   background: var(--surface-inner);
   border-color: var(--surface-edge);
   color: var(--ink);

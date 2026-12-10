@@ -20,7 +20,7 @@ const settingsKey = (uid:number) => `notes-backup-auto:v1:${uid}`;
 const digestKey = (uid:number) => `notes-backup-last-auto:v1:${uid}`;
 const nameOf = (date:string, id:string) => {
     const stamp = new Date(Date.parse(date)+8*3600_000).toISOString();
-    return `夏令时电波-私密笔记-${stamp.slice(0,10)}_${stamp.slice(11,19).replace(/:/g,'')}-${id.slice(11,27)}.xlsx`;
+    return `格式塔核心-私密笔记-${stamp.slice(0,10)}_${stamp.slice(11,19).replace(/:/g,'')}-${id.slice(11,27)}.xlsx`;
 };
 
 function configured(env:Env) {
