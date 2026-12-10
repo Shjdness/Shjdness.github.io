@@ -54,7 +54,21 @@
 .notes-collection-admin > div { display:flex; gap:.25rem; flex-wrap:wrap; align-items:center; padding:.2rem 0; }
 .notes-collection-admin strong { flex-basis:100%; font-size:.9em; }
 .notes-edit textarea { width:100%; resize:vertical; font-family:inherit; line-height:1.65; }
-.notes-document textarea { min-height:min(55dvh,32rem); }
+.notes-document > div { min-width:0; }
+.note-picture-editor { margin-top:.3rem; border:1px solid var(--surface-edge); border-radius:.45rem; background:var(--surface-input); }
+.note-picture-editor .cm-editor { min-height:min(55dvh,32rem); max-height:70dvh; }
+.note-picture-editor .cm-scroller { font-family:inherit; overflow:auto; }
+.note-picture-editor .cm-content { padding:.6rem; caret-color:currentColor; }
+.note-picture-editor .cm-line { overflow-wrap:anywhere; }
+.note-picture-editor .cm-editor.cm-focused { outline:2px solid var(--accent); outline-offset:1px; }
+.notes-workspace .note-picture-widget { display:inline-flex; max-width:100%; flex-direction:column; align-items:center; gap:.25rem; margin:.25rem 0; }
+.note-picture-widget img { max-width:100%; max-height:19rem; object-fit:contain; border-radius:.35rem; }
+.note-picture-widget span { font-size:.8rem; overflow-wrap:anywhere; }
+.note-image-dialog label { display:grid; gap:.2rem; margin:.5rem 0; }
+.note-image-dialog > img { max-width:100%; max-height:46dvh; object-fit:contain; margin:auto; }
+.note-image-dialog .note-image-grid { display:grid; gap:.5rem; grid-template-columns:repeat(auto-fill,minmax(7rem,1fr)); margin:.5rem 0; }
+.note-image-grid button { display:grid; align-content:start; gap:.25rem; text-align:left; min-width:0; overflow-wrap:anywhere; }
+.note-image-grid img { width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:.3rem; }
 .notes-edit pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .notes-reader, .notes-backup-panel { overflow-wrap: anywhere; }
 .notes-reader > p, .notes-list > p { margin: .6rem 0; }

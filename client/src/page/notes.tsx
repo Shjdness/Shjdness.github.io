@@ -3,6 +3,8 @@ import { getCookie } from 'typescript-cookie';
 import { Link, useLocation, useSearch } from 'wouter';
 import { Helmet } from 'react-helmet';
 import { Markdown } from '../components/markdown';
+import { ArticleImage } from '../components/article-image';
+import { maxNoteImages,noteImageIds,normalizeImageUrl,setArticleCover } from '../../../server/src/utils/image';
 import { accountStorageKey, getCached, setCached, setCachedIfEmpty } from '../data/local-first';
 import { ProfileContext } from '../state/profile';
 import { writingAccountId } from '../utils/writing-access';
@@ -15,6 +17,9 @@ import { headersWithAuth } from '../utils/auth';
 import { collectionName,collectionPrefix,collections,followupTag,WorkspaceCollections } from './note-collections';
 import { currentWindow,icPlanBody,milestones,nextAction,planBody,planCollection,planTags,readWindow,type Period } from './note-plans';
 import { readLifeTodos,type LifeTodo } from '../features/life/model';
+import { PictureEditor,type ImageInEditor,type PictureEditorHandle } from './note-image-editor';
+import { ImageLibrary } from './note-image-library';
+import { asMarkdownImage,rememberNoteImage,uploadNoteImages } from './note-media';
 import '../styles/notes.css';
 
 export type NotesView = 'all' | 'diary' | 'memo' | 'articles';
@@ -261,15 +266,19 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
     const [confirmPublish,setConfirmPublish] = useState(false);
     const [confirmDelete,setConfirmDelete] = useState<'cloud'|'local'>();
     const [settingsOpen,setSettingsOpen] = useState(false);
+    const [sourceMode,setSourceMode]=useState(false);
+    const [picker,setPicker]=useState<{body:string;start:number;end:number}>();
+    const [selectedImage,setSelectedImage]=useState<{image:ImageInEditor;body:string}>();
+    const [description,setDescription]=useState('');
     const [tagOptions,setTagOptions] = useState<string[]>([]);
     const [todoOptions,setTodoOptions]=useState<LifeTodo[]>();
     const [evidenceOptions,setEvidenceOptions]=useState<NoteSummary[]>();
     const [months,setMonths]=useState<{id:number;title:string;content:string;summary?:string}[]>([]);
     const profile=useContext(ProfileContext);
-    const editor = useRef<HTMLTextAreaElement>(null);
+    const editor = useRef<PictureEditorHandle>(null);
     const publishDialog = useRef<HTMLDialogElement>(null);
     const deleteDialog = useRef<HTMLDialogElement>(null);
-    const imageInput = useRef<HTMLInputElement>(null);
+    const imageDialog=useRef<HTMLDialogElement>(null);
     const loaded = useRef(true);
     const localRef = useRef<Local>();
     const write = (value:Local|undefined) => {
@@ -361,6 +370,7 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
         const form = noteWriteFields({...local.form,tags:local.tagsInput.split(/[，,\n]/).map(tag=>tag.trim()).filter(Boolean)});
         if(!isArticle(form.kind))form.draft=false;
         if (!form.content.trim()) {setStatus('请输入正文。');return;}
+        if(noteImageIds(form.content).length>maxNoteImages){setStatus(`每篇最多 ${maxNoteImages} 张图片库图片。`);return;}
         if (form.tags.includes(collectionPrefix+planCollection)) {
             const window=readWindow(form.summary);
             if (!form.title.trim()||!window||window.start>window.end) {setStatus('请填写计划名称和有效的起止日期。');return;}
@@ -383,6 +393,8 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
                 attempt=prepareNoteCreate(form,local.attempt);
                 await write({...local,attempt});
                 if(!isActive())return;
+                await uploadNoteImages(owner,token,attempt.form.content);
+                if(!isActive())return;
                 const result = await notesRequest<{insertedId:number}>(token,'/',{method:'POST',body:JSON.stringify({...attempt.form,clientKey:attempt.key})});
                 if (getCookie('token')!==token || !loaded.current) return;
                 if (JSON.stringify(attempt.form)!==JSON.stringify(form)) {
@@ -395,6 +407,8 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
                 if (cloud && cloud.revision!==local.revision) {
                     throw new NotesRequestError(409);
                 }
+                await uploadNoteImages(owner,token,form.content);
+                if(!isActive())return;
                 await notesRequest<{saved:true}>(token,'/'+id,{method:'POST',body:JSON.stringify({...form,revision:local.revision})});
                 const saved = await fetchNote();
                 if (getCookie('token')!==token || !loaded.current) return;
@@ -426,8 +440,11 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
         if (local.revision!==cloud.revision) {setStatus('请先核对云端版本。');return;}
         setBusy(true);setStatus('正在发布…');
         try {
+            await uploadNoteImages(owner,token,form.content);
+            if(!isActive())return;
             const result=await notesRequest<{id:number}>(token,`/${id}/publish`,{method:'POST',body:JSON.stringify({
                 title:form.title,content:form.content,summary:form.summary??'',kind:form.kind,tags:form.tags,revision:local.revision,
+                images:noteImageIds(form.content),
             })});
             if (!isActive()) return;
             const published=await fetchNote();
@@ -467,22 +484,43 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
         const current=localRef.current;
         const field=editor.current;
         if (!current || !field) return;
-        const {selectionStart:start,selectionEnd:end}=field;
+        const {start,end}=field.selection();
         const text=current.form.content;
-        change({...current,form:{...current.form,content:(text.slice(0,start)+before+text.slice(start,end)+after+text.slice(end)).slice(0,1_000_000)}});
-        requestAnimationFrame(()=>{field.focus();field.setSelectionRange(start+before.length,end+before.length);});
+        const content=text.slice(0,start)+before+text.slice(start,end)+after+text.slice(end);
+        if(content.length>1_000_000){setStatus('正文已达到长度上限。');return;}
+        change({...current,form:{...current.form,content}});
+        requestAnimationFrame(()=>{field.focus();field.select(start+before.length,end+before.length);});
     };
-    const uploadPublicImage = async (file:File) => {
-        if (!isActive() || busy || !local || !isArticle(local.form.kind)) return;
-        if (file.size>5*1024*1024) {setStatus('请选择 5 MB 以内的图片。');return;}
-        if (!window.confirm('此图片上传后可通过链接公开访问。确定作为文章公开配图？')) return;
-        setBusy(true);setStatus('正在上传公开配图…');
+    const imagePosition=()=>{
+        const body=localRef.current?.form.content;
+        const range=editor.current?.selection();
+        if(body!==undefined&&range)return {body,...range};
+    };
+    const replaceImage=(position:NonNullable<typeof picker>,markup:string)=>{
+        const current=localRef.current;
+        if(!isActive()||!current)return;
+        if(current.form.content!==position.body){setStatus('正文已变化，请重新选择插入位置。');return;}
+        const content=position.body.slice(0,position.start)+markup+position.body.slice(position.end);
+        if(content.length>1_000_000){setStatus('正文已达到长度上限。');return;}
+        if(noteImageIds(content).length>maxNoteImages){setStatus(`每篇最多 ${maxNoteImages} 张图片库图片。`);return;}
+        change({...current,form:{...current.form,content}});
+        requestAnimationFrame(()=>{const field=editor.current;if(!field)return;field.focus();field.select(position.start+markup.length,position.start+markup.length);});
+    };
+    const selectImage=(src:string,alt:string,position=picker??imagePosition())=>{
+        setPicker(undefined);
+        if(!position||!normalizeImageUrl(src))return;
+        const previous=position.body.slice(position.start,position.end);
+        const markup=asMarkdownImage(src,alt);
+        replaceImage(position,previous.startsWith('![')?markup:`\n\n${markup}\n\n`);
+    };
+    const selectImageFile = async (file:File) => {
+        const position=picker??imagePosition();
+        if(!isActive()||busy||!position)return;
+        setPicker(undefined);setBusy(true);setStatus('正在保存本机图片…');
         try {
-            const result=await client.storage.post({file,key:file.name},{headers:headersWithAuth()});
-            if (!isActive()) return;
-            if (result.error || typeof result.data!=='string' || !/^https:\/\//i.test(result.data)) throw new Error('Upload failed');
-            insertMarkdown(`![配图](${result.data})\n`);
-        } catch {if(isActive())setStatus('图片上传失败，正文已保留。');}
+            const image=await rememberNoteImage(owner,token,file);
+            if(isActive())selectImage(image.src,image.alt,position);
+        } catch(error) {if(isActive())setStatus(error instanceof Error&&error.message.startsWith('请选择')?error.message:'本机图片未能保存，正文已保留。');}
         finally {if(isActive())setBusy(false);}
     };
     const recoverUnassigned = async () => {
@@ -541,6 +579,7 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
     useEffect(()=>{
         if (confirmDelete && !deleteDialog.current?.open) deleteDialog.current?.showModal();
     },[confirmDelete]);
+    useEffect(()=>{if(selectedImage&&!imageDialog.current?.open)imageDialog.current?.showModal();},[selectedImage]);
     return <>
         {status && <p role="status">{status}</p>}
         {legacy && !busy && !local?.attempt && (!local?.form.content.trim() || !editing) && <button type="button" onClick={()=>{
@@ -620,15 +659,15 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
                             if(isActive())setEvidenceOptions(result.notes.filter(row=>String(row.id)!==id));
                         }).catch(error=>{if(isActive())setStatus(notesError(error));});
                     }}>{planWindow?.period==='quarter'?'关联月度计划':'关联证据笔记'}</button>}
-                    {isArticle(local.form.kind)&&<><button type="button" onClick={()=>imageInput.current?.click()}>公开配图</button>
-                        <input ref={imageInput} type="file" hidden accept="image/*" onChange={event=>{
-                            const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void uploadPublicImage(file);
-                        }} /></>}
+                    <button type="button" onClick={()=>setPicker(imagePosition())}>插入图片</button>
+                    <button type="button" aria-pressed={sourceMode} onClick={()=>setSourceMode(value=>!value)}>Markdown 源码</button>
                 </div>}
                 <div className={`notes-document${mode==='split'?' notes-document-split':''}`}>
-                    {mode!=='preview'&&<label>正文<textarea ref={editor} rows={16} value={local.form.content} maxLength={1_000_000}
-                        onChange={e=>change({...local,form:{...local.form,content:e.target.value}})} /></label>}
-                    {mode!=='edit'&&<section className="notes-document-preview" aria-label="正文预览"><NoteMarkdown content={local.form.content} /></section>}
+                    {mode!=='preview'&&<div>正文<PictureEditor ref={editor} owner={owner} token={token} source={sourceMode} disabled={busy}
+                        value={local.form.content} onChange={content=>{const current=localRef.current;if(current)change({...current,form:{...current.form,content}});}}
+                        onFile={file=>void selectImageFile(file)} onUrl={url=>selectImage(url,'图片')}
+                        onImage={image=>{const current=localRef.current;if(!busy&&current){setDescription(image.alt);setSelectedImage({image,body:current.form.content});}}}/></div>}
+                    {mode!=='edit'&&<section className="notes-document-preview" aria-label="正文预览"><NoteMarkdown content={local.form.content} owner={owner} token={token} /></section>}
                 </div>
                 {todoOptions&&<label>已有待办<select value="" onChange={event=>{
                     const todo=todoOptions.find(item=>String(item.id)===event.target.value);
@@ -658,15 +697,36 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
             <Link href={`/life/plans?period=month&id=${month.id}`}>{month.title}</Link>
             {' · '}{milestones(month.content).done} / {milestones(month.content).total} 项完成
         </li>)}</ul>}
-        <NoteMarkdown content={cloud.content} />
+        <NoteMarkdown content={cloud.content} owner={owner} token={token} />
         </> : !status && <p role="status">正在打开笔记…</p>}
+        {picker&&<ImageLibrary owner={owner} token={token} onClose={()=>setPicker(undefined)} onSelect={selectImage} onFile={file=>void selectImageFile(file)} />}
+        {selectedImage&&<dialog ref={imageDialog} className="notes-publish-dialog note-image-dialog" aria-label="图片选项" onClose={()=>setSelectedImage(undefined)}>
+            <h2>图片选项</h2>
+            <ArticleImage src={selectedImage.image.src} alt={selectedImage.image.alt} owner={owner} token={token}
+                onOpen={url=>window.open(url,'_blank','noopener,noreferrer')}/>
+            <label>图片说明<input value={description} maxLength={120} onChange={e=>setDescription(e.target.value)} /></label>
+            <div className="notes-markdown-tools">
+                <button type="button" onClick={()=>{replaceImage({body:selectedImage.body,start:selectedImage.image.from,end:selectedImage.image.to},asMarkdownImage(selectedImage.image.src,description));setSelectedImage(undefined);}}>更新说明</button>
+                <button type="button" onClick={()=>{setPicker({body:selectedImage.body,start:selectedImage.image.from,end:selectedImage.image.to});setSelectedImage(undefined);}}>替换图片</button>
+                {local&&isArticle(local.form.kind)&&<button type="button" onClick={()=>{
+                    const current=localRef.current;
+                    if(current?.form.content===selectedImage.body){
+                        const content=setArticleCover(current.form.content,selectedImage.image.src);
+                        if(content.length<=1_000_000)change({...current,form:{...current.form,content}});
+                    }
+                    setSelectedImage(undefined);
+                }}>设为封面</button>}
+                <button type="button" onClick={()=>{replaceImage({body:selectedImage.body,start:selectedImage.image.from,end:selectedImage.image.to},'');setSelectedImage(undefined);}}>移除图片</button>
+                <button type="button" onClick={()=>imageDialog.current?.close()}>关闭</button>
+            </div>
+        </dialog>}
         {confirmPublish&&local&&<dialog ref={publishDialog} className="notes-publish-dialog" aria-label="确认公开发布" onClose={()=>setConfirmPublish(false)}>
             <h2>{cloud?.draft?'公开发布文章':'公开发布更新'}</h2>
-            <p>确认后，以下版本会出现在公开 Blog。请核对正文、图片和链接。</p>
+            <p>确认后，以下正文、链接及配图会公开。图片库配图共 {noteImageIds(local.form.content).length} 张。</p>
             <h3>{local.form.title||'（缺少标题）'}</h3>
             {local.form.summary&&<p>{local.form.summary}</p>}
             {!!local.tagsInput.trim()&&<p>公开标签 · {local.tagsInput}</p>}
-            <div className="notes-publish-preview"><NoteMarkdown content={local.form.content} /></div>
+            <div className="notes-publish-preview"><NoteMarkdown content={local.form.content} owner={owner} token={token} /></div>
             <div className="notes-publish-actions">
                 <button autoFocus type="button" onClick={()=>publishDialog.current?.close()}>返回修改</button>
                 <button className="notes-publish" type="button" onClick={()=>{publishDialog.current?.close();void publish();}}>确认公开发布</button>
@@ -694,7 +754,7 @@ function sameForm(cloud:Detail,form:NoteForm) {
         &&JSON.stringify([...cloud.tags].sort())===JSON.stringify([...new Set(form.tags)].sort());
 }
 
-function NoteMarkdown({content}:{content:string}) {
+function NoteMarkdown({content,owner,token}:{content:string;owner:number;token:string}) {
     const host=useRef<HTMLDivElement>(null);
     useEffect(()=>{
         const nodes=host.current?.querySelectorAll<HTMLElement>('pre.mermaid_default,pre.mermaid_dark');
@@ -707,7 +767,7 @@ function NoteMarkdown({content}:{content:string}) {
         }).catch(()=>undefined);
         return ()=>{cancelled=true;};
     },[content]);
-    return <div ref={host}><Markdown content={content} /></div>;
+    return <div ref={host}><Markdown content={content} owner={owner} token={token} /></div>;
 }
 
 async function legacyWriting(owner:number,id:number|undefined,kind:Kind,base:NoteForm):Promise<LegacyWriting|undefined> {

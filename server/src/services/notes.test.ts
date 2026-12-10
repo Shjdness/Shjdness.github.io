@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { readFileSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/d1';
 import { unzipSync, strFromU8 } from 'fflate';
 import { SignJWT } from 'jose';
@@ -12,6 +13,7 @@ import { NotesService } from './notes';
 import { NotesBackupService, runScheduledNoteBackup } from './notes-backup';
 import worker from '../_worker';
 import { TagService } from './tag';
+import { MediaService } from './media';
 
 const longBody = '🙂 & <tag>\r\n'.repeat(1500);
 it('preserves long Markdown segments within Excel cell limits', () => {
@@ -45,10 +47,12 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
             "INSERT INTO feeds(id,uid,title,content,kind,draft) VALUES(10,1,'public','public fixture','article',0),(11,2,'other note','other secret','memo',0);",
             "INSERT INTO feeds(id,uid,alias,title,content,kind,draft,listed,created_at) VALUES(20,1,'old-alias','old diary','Legacy diary','diary',0,0,unixepoch('2025-01-01')),(21,1,NULL,NULL,'Private draft','memo',1,0,unixepoch('2025-01-01'));",
         ].join('\n'));
+        const migration=readFileSync(new URL('../../sql/0042-note-media.sql',import.meta.url),'utf8').replace(/^--[^\n]*\n/gm,'');
+        await raw.batch(migration.trim().split(/;\s*(?=CREATE|INSERT)/).map(statement=>raw.prepare(statement)));
         const env = { DB:raw, NOTES_BACKUPS:bucket, NOTES_BACKUP_KEY:'a1'.repeat(32), OWNER_GITHUB_ID:'41',S3_ACCESS_HOST:'https://example.invalid',
             JWT_SECRET:'test-only-notes-signing-secret-32-chars',RIN_GITHUB_CLIENT_ID:'fixture',RIN_GITHUB_CLIENT_SECRET:'fixture' } as unknown as Env;
         const db=drizzle(env.DB,{schema});
-        const api=runRequestContext(env,db,()=>({ notes:NotesService(),backups:NotesBackupService(),tags:TagService() }));
+        const api=runRequestContext(env,db,()=>({ notes:NotesService(),backups:NotesBackupService(),tags:TagService(),media:MediaService() }));
         const token=(id:number)=>new SignJWT({id}).setProtectedHeader({alg:'HS256'}).setExpirationTime('1h')
             .sign(new TextEncoder().encode(env.JWT_SECRET));
         const [a,b]=await Promise.all([token(1),token(2)]);
@@ -227,5 +231,46 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         const savedPlan=await json('/notes/'+recovered.copies[0].id);
         expect(savedPlan.summary).toBe(planBody.summary);
         expect(savedPlan.tags).toEqual(expect.arrayContaining(planBody.tags));
+
+        const original=Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII=','base64'));
+        const mediaId=crypto.randomUUID(),otherId=crypto.randomUUID();
+        const mediaRequest=(path:string,auth?:string,body?:FormData)=>runRequestContext(env,db,()=>api.media.handle(new Request('http://localhost'+path,{
+            headers:auth?{Authorization:'Bearer '+auth}:undefined,method:body?'POST':'GET',body,
+        })));
+        const upload=(id:string,auth?:string)=>{
+            const form=new FormData();form.set('file',new File([original],'fixture.png',{type:'image/png'}));
+            form.set('id',id);form.set('name','fixture.png');
+            return mediaRequest('/media/',auth,form);
+        };
+        expect((await upload(mediaId)).status).toBe(403);
+        const uploaded=await upload(mediaId,a);
+        expect(uploaded.status,await uploaded.clone().text()).toBe(200);
+        expect(await (await upload(mediaId,a)).json()).toEqual(await uploaded.json());
+        expect((await upload(mediaId,b)).status).not.toBe(200);
+        expect((await upload(otherId,a)).status).toBe(200);
+        const image='/media/'+mediaId;
+        expect((await mediaRequest(image)).status).toBe(404);
+        expect((await mediaRequest(image,b)).status).toBe(404);
+        const owned=await mediaRequest(image+'?size=thumb',a);
+        expect(owned.headers.get('cache-control')).toBe('private, no-store');
+        expect(new Uint8Array(await owned.arrayBuffer())).toEqual(original);
+
+        const imageContent=`正文\n\n![合成图片](${image})`;
+        const withImage=await json('/notes/',a,{...article,content:imageContent,clientKey:'notes-fixture-with-private-image'});
+        const imageDraft=await json('/notes/'+withImage.insertedId);
+        const imagePublish={...publishBody,content:imageContent,revision:imageDraft.revision};
+        const imagePublishPath='/notes/'+withImage.insertedId+'/publish';
+        expect((await mediaRequest(image)).status).toBe(404);
+        expect((await request(imagePublishPath,a,imagePublish)).status).toBe(400);
+        expect((await request(imagePublishPath,a,{...imagePublish,images:[otherId]})).status).toBe(400);
+        expect(await json(imagePublishPath,a,{...imagePublish,images:[mediaId]})).toEqual({id:withImage.insertedId});
+        expect((await mediaRequest(image)).status).toBe(200);
+        expect((await mediaRequest('/media/'+otherId)).status).toBe(404);
+        const library=await (await mediaRequest('/media/library',a)).json() as {items:{id:string;articles:string[]}[]};
+        expect(library.items.find(item=>item.id===mediaId)?.articles).toEqual([article.title]);
+        const imagePublished=await json('/notes/'+withImage.insertedId);
+        await json(imagePublishPath,a,{...imagePublish,content:'配图已移除',revision:imagePublished.revision,images:[]});
+        expect((await mediaRequest(image)).status).toBe(404);
+        expect((await mediaRequest(image,a)).status).toBe(200);
     } finally { await mf.dispose(); }
 },30_000);

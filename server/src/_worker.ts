@@ -17,7 +17,7 @@ export type DB = DrizzleD1Database<typeof import("./db/schema")>;
 function protectResponseCache(request: Request, url: URL, response: Response): Response {
   // Match whole path segments so public routes with similar names keep their policy.
   const path = url.pathname.replace(/\/+$/, '');
-  const privateRoute = /^\/(?:life|habit|pomodoro|rss|user|storage|notes|notes-backups)(?:\/|$)/.test(path)
+  const privateRoute = /^\/(?:life|habit|pomodoro|rss|user|storage|notes|notes-backups|media)(?:\/|$)/.test(path)
     || /^\/(?:config\/(?:server|cache)|tag\/options|feed\/(?:diary|memo|drafts))(?:\/|$)/.test(path)
     || (path === '/feed' && url.searchParams.getAll('type').includes('draft'))
     || (path === '/tag' && url.searchParams.getAll('kind').some(kind => kind === 'diary' || kind === 'memo'))

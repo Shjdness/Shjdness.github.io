@@ -5,6 +5,7 @@ import { CommentService } from './services/comments';
 import { FeedService } from './services/feed';
 import { SEOService } from './services/seo';
 import { StorageService } from './services/storage';
+import { MediaService } from './services/media';
 import { TagService } from './services/tag';
 import { UserService } from './services/user';
 import { ConfigService } from './services/config';
@@ -33,7 +34,7 @@ export const app = () => new Elysia({ aot: false })
         const ip=request.headers.get('cf-connecting-ip') || 'unknown';
         if(!allowBurst(ip)) {set.status=429;set.headers['Retry-After']='60';return '请求过于频繁，请稍后重试';}
         if(Number(request.headers.get('content-length')||0)>6*1024*1024) {set.status=413;return 'Request body is too large';}
-        if(request.method==='POST'&&new URL(request.url).pathname.replace(/\/$/,'')==='/storage') {
+        if(request.method==='POST'&&['/storage','/media'].includes(new URL(request.url).pathname.replace(/\/$/,''))) {
             const identity=await authenticate(request,getDB(),getEnv());
             if(!identity.writer) {set.status=401;return 'Unauthorized';}
         }
@@ -58,6 +59,7 @@ export const app = () => new Elysia({ aot: false })
     .use(CommentService())
     .use(TagService())
     .use(StorageService())
+    .use(MediaService())
     .use(SEOService())
     .use(ConfigService())
     .use(LifeService())
@@ -71,6 +73,11 @@ export const app = () => new Elysia({ aot: false })
     .use(NotesService())
     .use(NotesBackupService())
     .get('/notes-capabilities',()=>({workspace:1,backup:1,articleWorkspace:1,collections:1,saveCompatibility:1,monthSearch:1}))
+    .get('/media-capabilities',async()=>{
+        const env=getEnv();
+        const schema=await env.DB.prepare("SELECT count(*) AS total FROM sqlite_master WHERE type='table' AND name IN ('note_media','note_media_refs')").first<{total:number}>();
+        return {library:schema?.total===2?1:0,storage:Boolean(env.NOTES_BACKUPS)};
+    })
     .get('/workspace-capabilities',()=>({blogLibrary:1,focusHistory:1}))
     .get('/life-archive-capabilities',()=>({archive:1,calendarSummary:1,reportAutomation:false}))
     .get('/reliability/capabilities',()=>({version:2,backgroundBudget:true,conflictAcknowledgement:true,privateServerConfig:true,signedWebsub:true,requestIsolation:true,streamingBodyLimit:true,transactionalBackup:true,idempotentLifeCreates:true,wrappedQuotaErrors:true,guardedSeoSnapshots:true,durableGuestGuard:true,isolatedNotifications:true,atomicPostUpdates:true,atomicPostCreates:true,idempotentPostCreates:true,atomicTagCreation:true,conditionalDraftDelete:true,lifeReportsPreview:true,lifeReportsHistory:true,reportBackupV3:true,reportAIResults:true,reportBackupV4:true,reportSchedule:true,reportOutboundV1:true,reportBrevoV1:true,reportQQSMTPV1:true,lifeCheckinsV1:true,reportBackupV5:true,reportCheckinSnapshotsV1:true,reportSelectedAIV2:true,reportRssCaptureV1:true,dailyPlansV1:true,reportPrivateMailV1:true,reportSelectedAutomationV1:true,reportFixedCaptureV1:true,reportCaptureTime:"05:00"}))

@@ -16,6 +16,7 @@ const validationMessages = new Map([
     ['summary','摘要格式有误或超过 5000 字，请检查后重试。'],
     ['day','记录日期无效，请在设置中核对日期。'],
     ['month','筛选月份无效，请重新选择。'],
+    ['media','部分图片尚未同步，或当前账号无法使用这张图片。'],
     ['tags','标签格式有误。最多 20 个，每个不超过 64 字，避免使用井号或换行。'],
     ['draft','草稿状态无效，请重新打开记录后重试。'],
     ['kind','记录类型无效，请重新选择类型。'],
@@ -35,7 +36,7 @@ export async function notesFetch(token:string, path:string, options?:RequestInit
     try {
         const response=await fetch(endpoint+path,{
             cache:'no-store', ...options, signal:controller.signal,
-            headers:{ Authorization:'Bearer '+token, ...(options?.body?{'Content-Type':'application/json'}:{}) },
+            headers:{ Authorization:'Bearer '+token, ...(options?.body&&typeof options.body==='string'?{'Content-Type':'application/json'}:{}) },
         }).catch(error=>{if(external?.aborted)throw error;throw new NotesTransportError(timedOut);});
         if(!response.ok) {
             let field:string|undefined;

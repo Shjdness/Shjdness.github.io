@@ -1,5 +1,6 @@
 import { Link } from 'wouter';
 import { HashTag } from './hashtag';
+import { ArticleImage } from './article-image';
 
 export function FeedCard({id,title,avatar,draft,summary,hashtags,createdAt,onTag}:{
     id:string;title:string|null;avatar?:string;draft?:number|null;summary:string;
@@ -13,7 +14,7 @@ export function FeedCard({id,title,avatar,draft,summary,hashtags,createdAt,onTag
                 <time dateTime={date.toISOString()}>{date.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'})}</time>
                 {summary&&<p>{summary}</p>}
             </div>
-            {avatar&&<img src={avatar} alt="" loading="lazy" />}
+            {avatar&&<ArticleImage src={avatar} thumbnail compact />}
         </Link>
         {!!hashtags.length&&<div className="article-row-tags">{hashtags.map(({id,name})=>onTag
             ? <button type="button" key={id} onClick={()=>onTag(name)}><HashTag name={name} /></button>

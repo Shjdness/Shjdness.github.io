@@ -6,6 +6,8 @@ import Download from 'yet-another-react-lightbox/plugins/download';
 import Zoom from 'yet-another-react-lightbox/plugins/zoom';
 import 'yet-another-react-lightbox/styles.css';
 import { articleFilters,articleLink,readPublicArticles } from './blog-library';
+import {ArticleImage} from '../components/article-image';
+import {publicImageSource} from './note-media';
 
 type Image={src:string;title:string;createdAt:string;feedId?:number;order:number;tags:string[]};
 type Page={items:Image[];next:string|null};
@@ -78,7 +80,7 @@ export function GalleryPage({search}:{search:string}) {
         <section className="gallery-grid" aria-busy={!failed&&(!page||before===page.next)} aria-label="图片集合">
             {images.map((image,index)=><figure className="gallery-tile" key={image.src}>
                 <button className="gallery-card" type="button" onClick={()=>setActiveImage(index)} aria-label={`查看大图：${image.title}`}>
-                    <img src={image.src} alt={image.title} loading={index<3?'eager':'lazy'} />
+                    <ArticleImage src={image.src} alt={image.title} thumbnail />
                     <span className="gallery-card__veil"/>
                     <span className="gallery-card__meta"><span className="gallery-card__date">{dateLabel.format(new Date(image.createdAt))}</span>
                         <span className="gallery-card__title">{image.title}</span></span>
@@ -93,7 +95,7 @@ export function GalleryPage({search}:{search:string}) {
             {before===page.next?'正在读取…':'继续查找图片'}
         </button>}
         <Lightbox open={activeImage>=0} close={()=>setActiveImage(-1)} index={activeImage}
-            slides={images.map(({src,title,createdAt,tags})=>({src,title,description:dateLabel.format(new Date(createdAt))+(tags.length?' · '+tags.join(' / '):'')}))}
+            slides={images.map(({src,title,createdAt,tags})=>({src:publicImageSource(src)??src,title,description:dateLabel.format(new Date(createdAt))+(tags.length?' · '+tags.join(' / '):'')}))}
             plugins={[Counter,Zoom,Download]} carousel={{finite:true}} controller={{closeOnBackdropClick:true}}
             animation={{fade:280,swipe:360}} zoom={{maxZoomPixelRatio:4,scrollToZoom:true}}/>
     </section>;

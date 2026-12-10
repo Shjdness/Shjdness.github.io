@@ -20,45 +20,13 @@ import Zoom from "yet-another-react-lightbox/plugins/zoom";
 import "yet-another-react-lightbox/styles.css";
 import { useColorMode } from "../utils/darkModeUtils";
 import { markdownSchema } from "./markdown-schema";
+import {ArticleImage} from "./article-image";
 
-const LEGACY_ASSET_ORIGIN = "https://shjdbucket.shjdshy.cc";
-const CURRENT_ASSET_ORIGIN =
-  "https://pub-6b7dbaf76cfd4a81a8445a368adad8ad.r2.dev";
-
-const normalizeAssetUrl = (url: string | undefined) =>
-  url?.replace(LEGACY_ASSET_ORIGIN, CURRENT_ASSET_ORIGIN);
-
-
-const countNewlinesBeforeNode = (text: string, offset: number) => {
-  let newlinesBefore = 0;
-  for (let i = offset - 1; i >= 0; i--) {
-    if (text[i] === "\n") {
-      newlinesBefore++;
-    } else {
-      break;
-    }
-  }
-  return newlinesBefore;
-};
-
-const isMarkdownImageLinkAtEnd = (text: string) => {
-  const trimmed = text.trim();
-
-  const match = trimmed.match(/(.*)(!\\[.*?\\]\\(.*?\\))$/s);
-
-  if (match) {
-    const [, beforeImage, _] = match;
-
-    return beforeImage.trim().length === 0 || beforeImage.endsWith("\n");
-  }
-
-  return false;
-};
-
-export function Markdown({ content }: { content: string }) {
+export function Markdown({content,owner,token}:{content:string;owner?:number;token?:string}) {
   const colorMode = useColorMode();
   const [index, setIndex] = React.useState(-1);
   const slides = useRef<SlideImage[]>();
+  const root=useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     slides.current = undefined;
@@ -73,48 +41,8 @@ export function Markdown({ content }: { content: string }) {
       children={content}
       rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSchema], rehypeKatex]}
       components={{
-        img({ node, src, ...props }) {
-          const normalizedSrc = normalizeAssetUrl(src);
-          const offset = node!.position!.start.offset!;
-          const previousContent = content.slice(0, offset);
-          const newlinesBefore = countNewlinesBeforeNode(
-            previousContent,
-            offset
-          );
-          const Image = ({
-            rounded,
-            scale,
-          }: {
-            rounded: boolean;
-            scale: string;
-          }) => (
-            <img
-              src={normalizedSrc}
-              {...props}
-              onClick={() => {
-                show(normalizedSrc)
-              }}
-              className={`mx-auto ${rounded ? "rounded-xl" : ""}`}
-              style={{ zoom: scale }}
-            />
-          );
-          if (
-            newlinesBefore >= 1 ||
-            previousContent.trim().length === 0 ||
-            isMarkdownImageLinkAtEnd(previousContent)
-          ) {
-            return (
-              <span className="block w-full text-center my-4">
-                <Image scale="0.75" rounded={true} />
-              </span>
-            );
-          } else {
-            return (
-              <span className="inline-block align-middle mx-1 ">
-                <Image scale="0.5" rounded={false} />
-              </span>
-            );
-          }
+        img({src,alt}) {
+          return <ArticleImage src={src} alt={alt} owner={owner} token={token} onOpen={show} />;
         },
         code(props) {
           const [copied, setCopied] = React.useState(false);
@@ -351,17 +279,14 @@ export function Markdown({ content }: { content: string }) {
           return <div {...props}>{children}</div>;
         },
       }}
-    />), [content])
+    />), [content,colorMode,owner,token])
 
 
 
   const show = (src: string | undefined) => {
-    let slidesLocal = slides.current;
-    if (!slidesLocal) {
-      const parent = document.getElementsByClassName("toc-content")[0];
-      if (!parent) return;
-      const images = parent.querySelectorAll("img");
-      slidesLocal = Array.from(images)
+    const parent = root.current;
+    if (!parent) return;
+    const slidesLocal = Array.from(parent.querySelectorAll('.article-image-open img'))
         .map((image) => {
           const url = image.getAttribute("src") || "";
           const filename = url.split("/").pop() || "";
@@ -377,15 +302,14 @@ export function Markdown({ content }: { content: string }) {
           };
         })
         .filter((slide) => slide.src !== "");
-      slides.current = (slidesLocal);
-    }
-    const index = slidesLocal?.findIndex((slide) => slide.src === src) ?? -1;
+    slides.current = slidesLocal;
+    const index = slidesLocal.findIndex((slide) => slide.src === src);
     setIndex(index);
   };
 
   return (
     <>
-      {Content}
+      <div ref={root}>{Content}</div>
       <Lightbox
         plugins={[Download, Zoom, Counter]}
         index={index}

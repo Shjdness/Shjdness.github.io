@@ -8,7 +8,7 @@ import { getDB, getEnv } from "../utils/di";
 import { reserveBackgroundWrites } from '../utils/write-budget';
 import { allowBurst } from '../utils/rate-limit';
 import { sql, type SQL } from 'drizzle-orm';
-import { extractImage, publicGalleryImages } from "../utils/image";
+import { articleExcerpt, extractImage, LEGACY_IMAGE_ORIGIN, publicGalleryImages } from "../utils/image";
 import { canMutateFeed, canReadFeed, isPrivateFeed } from "../utils/feed-permissions";
 import { normalizeTagNames, prepareTagBinding, prepareTagIds } from "./tag";
 import { createPostWithTags,findPostCreate,postRequestHash,PostCreateConflictError,deletePostWithReceipts,NEXT_FEED_ID_SQL } from '../utils/post-create';
@@ -115,14 +115,9 @@ export function FeedService() {
               })
             ).map(({ content, hashtags, summary, ...other }) => {
               // 提取首图
-              const avatar = extractImage(content);
+              const avatar = extractImage(content,getEnv().S3_ACCESS_HOST);
               return {
-                summary:
-                  summary.length > 0
-                    ? summary
-                    : content.length > 100
-                      ? content.slice(0, 100)
-                      : content,
+                summary:articleExcerpt(summary)||articleExcerpt(content),
                 hashtags: hashtags.map(({ hashtag }) => hashtag),
                 avatar,
                 ...other,
@@ -211,7 +206,7 @@ export function FeedService() {
           const items:{src:string;title:string;createdAt:Date;feedId:number;order:number;tags:string[]}[]=[];
           const index=(row:typeof rows[number],offset:number)=>`${row.createdAt.getTime()/1000}:${row.id}:${offset}`;
           for(const row of rows.slice(0,scan)){
-            const images=publicGalleryImages(row.content,'https://shjdbucket.shjdshy.cc',assetOrigin);
+            const images=publicGalleryImages(row.content,LEGACY_IMAGE_ORIGIN,assetOrigin);
             const tags=[...new Set(row.hashtags.map(binding=>binding.hashtag.name))];
             const offset=cursor&&row.id===cursor[1]?Math.max(0,cursor[2]-1):0;
             for(let order=offset;order<images.length;order++){
@@ -309,8 +304,8 @@ export function FeedService() {
             })
           ).map(({ content, hashtags, summary, ...feed }) => ({
             ...feed,
-            summary: summary || (content.length > 100 ? `${content.slice(0, 100)}…` : content),
-            avatar: extractImage(content),
+            summary: articleExcerpt(summary)||articleExcerpt(content),
+            avatar: extractImage(content,getEnv().S3_ACCESS_HOST),
             hashtags: hashtags.map(({ hashtag }) => hashtag),
           }));
         })

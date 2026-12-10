@@ -7,6 +7,7 @@ import { getDB, getEnv } from '../utils/di';
 import { PublicCache } from '../utils/cache';
 import { createPostWithTags, deletePostWithReceipts, findPostCreate, NEXT_FEED_ID_SQL, postRequestHash, PostCreateConflictError } from '../utils/post-create';
 import { normalizeTagNames, prepareTagIds } from './tag';
+import {maxNoteImages,noteImageIds} from '../utils/image';
 
 export type NoteKind = 'diary' | 'memo';
 export type WorkspaceKind = NoteKind | 'article' | 'essay';
@@ -42,6 +43,14 @@ const matchingTag = (condition: string) => `EXISTS(SELECT 1 FROM feed_hashtags f
     JOIN hashtags h ON h.id=f.hashtag_id WHERE f.feed_id=n.id AND ${condition})`;
 const legacyDetailFields = {id:t.Optional(t.Integer({minimum:1})),updatedAt:t.Optional(t.Integer())};
 
+async function mediaOwned(db:D1Database,owner:number,ids:string[]) {
+    if(!ids.length)return true;
+    if(ids.length>maxNoteImages)return false;
+    const row=await db.prepare('SELECT count(*) AS count FROM note_media WHERE owner_id=? AND id IN (SELECT value FROM json_each(?))')
+        .bind(owner,JSON.stringify(ids)).first<{count:number}>();
+    return row?.count===ids.length;
+}
+
 export function shanghaiDay(value: number) {
     return new Date(value + 8 * 3600_000).toISOString().slice(0, 10);
 }
@@ -68,6 +77,7 @@ async function updateNote(
     next: { kind: WorkspaceKind; title: string; content: string; summary: string; draft: number; top: number; created: number },
     tagIds: number[],
     listed = 0,
+    mediaIds?:string[],
 ) {
     const key = `note-update:v1:${crypto.randomUUID()}`;
     const gate = 'EXISTS (SELECT 1 FROM info WHERE key=?)';
@@ -83,6 +93,9 @@ async function updateNote(
         db.prepare(`DELETE FROM feed_hashtags WHERE feed_id=? AND ${gate}`).bind(old.id, key),
         db.prepare(`INSERT INTO feed_hashtags(feed_id,hashtag_id) SELECT ?,value FROM json_each(?) WHERE ${gate}`)
             .bind(old.id, JSON.stringify(tagIds), key),
+        ...(mediaIds?[db.prepare(`DELETE FROM note_media_refs WHERE feed_id=? AND ${gate}`).bind(old.id,key),
+            db.prepare(`INSERT INTO note_media_refs(media_id,feed_id) SELECT id,? FROM note_media
+                WHERE owner_id=? AND id IN (SELECT value FROM json_each(?)) AND ${gate}`).bind(old.id,uid,JSON.stringify(mediaIds),key)]:[]),
         db.prepare('DELETE FROM info WHERE key=?').bind(key),
     ]);
     return result[1].results.length === 1;
@@ -185,6 +198,7 @@ export function NotesService() {
             }
             const article = isArticleKind(body.kind);
             if (article && !body.draft) { set.status = 400; return {error:'draft'}; }
+            if(!await mediaOwned(raw,uid,noteImageIds(body.content))){set.status=400;return {error:'media'};}
             const title = body.title.trim() || (article ? '未命名草稿' : '未命名笔记');
             const operation = { ownerId: uid, clientKey: body.clientKey,
                 requestHash: await postRequestHash({ ...body, tags, title, scope:'private-notes-v1' }) };
@@ -215,6 +229,7 @@ export function NotesService() {
             if (isArticleKind(old.kind) !== isArticleKind(body.kind) || (isArticleKind(old.kind) && (!old.draft || !body.draft))) {
                 set.status = 409; return;
             }
+            if(!await mediaOwned(raw,uid,noteImageIds(body.content))){set.status=400;return {error:'media'};}
             const ids = await prepareTagIds(db, uid, body.kind, tags);
             const saved = await updateNote(raw, uid, old, { kind: body.kind, title: body.title.trim() || (isArticleKind(body.kind)?'未命名草稿':'未命名笔记'),
                 content: body.content, summary: body.summary ?? old.summary, draft: Number(body.draft), top: Number(body.pinned),
@@ -249,19 +264,26 @@ export function NotesService() {
             if (!title || !body.content.trim() || !tags || hasPrivateArticleReference(body.content) || hasPrivateArticleReference(body.summary)) {
                 set.status = 400; return;
             }
+            const images=noteImageIds(body.content);
+            if(!await mediaOwned(raw,uid,images)){set.status=400;return {error:'media'};}
+            if(images.length&&(!body.images||images.length!==new Set(body.images).size||images.some(id=>!body.images!.includes(id)))){
+                set.status=400;return {error:'media'};
+            }
             const alreadyPublished = !old.draft && old.kind === body.kind && old.title === title && old.content === body.content
                 && old.summary === body.summary && JSON.stringify((JSON.parse(old.tags) as string[]).sort()) === JSON.stringify([...tags].sort());
             if (!alreadyPublished) {
                 if (body.revision !== await noteRevision(old)) { set.status = 409; return; }
                 const ids = await prepareTagIds(db, uid, body.kind, tags);
                 const saved = await updateNote(raw, uid, old, {kind:body.kind,title,content:body.content,summary:body.summary,
-                    draft:0,top:old.top,created:old.created_at}, ids, old.draft ? 1 : old.listed);
+                    draft:0,top:old.top,created:old.created_at}, ids, old.draft ? 1 : old.listed,
+                    images.length||noteImageIds(old.content).length?images:undefined);
                 if (!saved) { set.status = 409; return; }
             }
             await invalidatePublicNote(old.id,old.alias);
             return { id: old.id };
         }, { body: t.Object({kind:articleKind,title:payload.title,content:payload.content,
-            summary:t.String({maxLength:5000}),tags:payload.tags,revision:t.String({pattern:'^[a-f0-9]{64}$'})}) })
+            summary:t.String({maxLength:5000}),tags:payload.tags,revision:t.String({pattern:'^[a-f0-9]{64}$'}),
+            images:t.Optional(t.Array(t.String({maxLength:36}),{maxItems:maxNoteImages}))}) })
     );
 }
 
