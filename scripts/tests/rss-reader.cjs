@@ -44,6 +44,11 @@ rows.push({...rows[0],id:999,externalId:'unknown0001',title:'旧目录日期未�
   await page.waitForFunction(()=>document.querySelector('.rss-message')?.textContent.includes('跳过 30'));
   await page.click('.rss-load-more');
   await page.waitForFunction(()=>document.querySelectorAll('.rss-card').length===400);
+  const groupToggle='.rss-source-group-head button[aria-expanded="false"]';
+  await page.waitForSelector(groupToggle);
+  assert.equal(await page.$('.rss-source-row'),null,'Source groups should start collapsed');
+  await page.click(groupToggle);
+  await page.waitForSelector('.rss-source-row button:first-child');
   await page.click('.rss-source-row button:first-child');
   await page.waitForFunction(()=>document.querySelector('.rss-history-tools [role="status"]').textContent.includes('214'));
   await page.select('select[aria-label="发布年份"]','2019');

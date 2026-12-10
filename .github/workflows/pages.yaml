@@ -123,11 +123,11 @@ jobs:
       - name: Add single-page-app fallback
         run: |
           cp client/dist/index.html client/dist/404.html
-          for route in "" articles timeline gallery notes notes/diary notes/memo notes/articles notes/draft notes/article-drafts notes/published writing drafts; do
+          for route in "" articles timeline gallery notes notes/diary notes/memo notes/articles notes/draft notes/article-drafts notes/published writing drafts diary memos; do
             mkdir -p "client/dist/blog/$route"
             cp client/dist/index.html "client/dist/blog/$route/index.html"
           done
-          for route in "" todos habits calendar plans reports year focus-history check-in pomodoro data; do
+          for route in "" todos habits calendar plans reports year focus-history check-in pomodoro data rss; do
             mkdir -p "client/dist/life/$route"
             cp client/dist/index.html "client/dist/life/$route/index.html"
           done
