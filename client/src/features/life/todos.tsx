@@ -6,7 +6,7 @@ import { usePomodoro } from '../../state/pomodoro';
 import { LifeLayout } from './layout';
 import {DailyBasicsPlanner} from './daily-planner';
 import { CLOUD_REFRESH_EVENT, isoDayParam, readLifeTodos, shanghaiDay, type LifeTodo, type TodoType } from './model';
-import { ACTION_WINDOW_MS, TODO_COLUMNS, todoColumn, todosInColumn, todoTime } from './todo-workspace';
+import { ACTION_WINDOW_MS, TODO_COLUMNS, todoAgenda, todoColumn, todosInColumn, todoTime } from './todo-workspace';
 
 type Patch = { content?: string; type?: TodoType; completed?: boolean; deadlineAt?: string | null; completedAt?: string | null; sortOrder?: number };
 const CACHE_KEY = 'life:todos';
@@ -14,6 +14,7 @@ const CACHE_KEY = 'life:todos';
 export function useTodos() {
   const [items, setItems] = useState<LifeTodo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [readFailed,setReadFailed]=useState(false);
   const [error, setError] = useState('');
   const current = useRef<LifeTodo[]>([]);
   const revision = useRef(0);
@@ -59,9 +60,10 @@ export function useTodos() {
       const canApply = () => active && getCookie('token') === token && request === thisRequest && revision.current === startedRevision && !jobs.current.length;
       try {
         const loadingCloud = readLifeTodos().catch(() => null);
-        const cached = await getCached<LifeTodo[]>(CACHE_KEY, owner);
+        const cached = await getCached<LifeTodo[]>(CACHE_KEY, owner).catch(()=>null);
         if (cached && canApply()) { current.current = cached.value; setItems(cached.value); setLoading(false); }
         const cloud = await loadingCloud;
+        if(canApply())setReadFailed(!Array.isArray(cloud));
         if (Array.isArray(cloud) && canApply() && !(await getSyncQueue(owner)).some(item => item.entity === 'todo') && canApply()) {
           current.current = cloud; setItems(cloud); await setCached(CACHE_KEY, cloud, owner);
         }
@@ -108,15 +110,16 @@ export function useTodos() {
       if ((value.sortOrder || 0) !== position + 1) update(value, { sortOrder: position + 1 });
     });
   };
-  return { items, loading, error, retry: () => void drain(), add, update, move, remove, reorder };
+  return { items, loading, readFailed, error, retry: () => void drain(), add, update, move, remove, reorder };
 }
 export type TodoStore = ReturnType<typeof useTodos>;
 
-function AddTodo({store,onAdd}:{store:TodoStore;onAdd:()=>void}) {
+function AddTodo({store,category,onAdd}:{store:TodoStore;category:TodoType;onAdd:()=>void}) {
   const [value,setValue]=useState('');
+  const label={task:'新增待办',learn:'新增构想',daily:'新增每日执行',success:'记录已完成事项'}[category];
   return <form className="todo-compose todo-compact-compose" onSubmit={event=>{
-    event.preventDefault();if(value.trim()){store.add(value,'task');setValue('');onAdd();}
-  }}><input aria-label="新增待办" value={value} maxLength={500} placeholder="新增待办" onChange={event=>setValue(event.target.value)} />
+    event.preventDefault();if(value.trim()){store.add(value,category);setValue('');onAdd();}
+  }}><input aria-label={label} value={value} maxLength={500} placeholder={label} onChange={event=>setValue(event.target.value)} />
     <button disabled={!value.trim()}>添加</button></form>;
 }
 
@@ -125,7 +128,7 @@ function TodoEntry({item,store}:{item:LifeTodo;store:TodoStore}) {
   const [,navigate]=useLocation();
   const {timer,setTimer,start}=usePomodoro();
   const column=todoColumn(item);
-  const due=item.deadlineAt?new Date(item.deadlineAt):null;
+  const stamp=todoTime(item.deadlineAt),due=stamp?new Date(stamp):null;
   useEffect(()=>setDraft(item.content),[item.content]);
   const focus=()=>{
     setTimer(current=>({...current,taskName:item.content.slice(0,160),todoId:item.id,todoClientKey:item.clientKey||undefined}));
@@ -158,38 +161,40 @@ function TodoEntry({item,store}:{item:LifeTodo;store:TodoStore}) {
 
 export function TodoView() {
   const store=useTodos();
-  const [,navigate]=useLocation();
   const params=new URLSearchParams(useSearch());
   const date=isoDayParam(params.get('date'));
   const id=(name:string)=>/^[1-9]\d{0,14}$/.test(params.get(name)??'')?params.get(name)!:undefined;
   const fromPlan=id('plan'),task=Number(id('todo')),schedule=Number(id('schedule'))||undefined;
   const [query,setQuery]=useState('');
-  const [category,setCategory]=useState<TodoType>('task');
-  const [all,setAll]=useState(false);
-  const [planned,setPlanned]=useState<number[]>([]);
-  const cutoff=new Date(shanghaiDay()+'T23:59:59.999+08:00').getTime();
-  const tasks=todosInColumn(store.items,'task');
-  const due=tasks.filter(item=>{const time=todoTime(item.deadlineAt);return time>0&&time<=cutoff&&!planned.includes(item.id);});
-  const filtered=task?store.items.filter(item=>item.id===task):todosInColumn(store.items,category,query);
-  const showFiltered=Boolean(task||query||category!=='task'||all);
-  const visible=showFiltered?filtered:due;
-  const heading=task?'任务详情':showFiltered?(TODO_COLUMNS.find(item=>item.type===category)?.title??'全部待办'):'到期与逾期待办';
+  const [view,setView]=useState<'today'|'upcoming'|TodoType>('today');
+  const [planned,setPlanned]=useState<{date:string;ids:number[]}>();
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),30_000);return()=>window.clearInterval(timer);},[]);
+  const today=shanghaiDay();
+  const agenda=todoAgenda(store.items,today,now,new Set(planned?.date===today?planned.ids:[]));
+  const category=view==='today'||view==='upcoming'?'task':view;
+  const filter=(items:LifeTodo[])=>items.filter(item=>item.content.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const groups=task?[[null,store.items.filter(item=>item.id===task)] as const]:view==='today'?
+    [['已逾期',filter(agenda.overdue)],['今日到期',filter(agenda.dueToday)]] as const:
+    [[null,view==='upcoming'?filter(agenda.upcoming):todosInColumn(store.items,category,query)] as const];
+  const empty=!groups.some(([,items])=>items.length);
+  const choose=(value:typeof view)=>{setView(value);setQuery('');};
   return <LifeLayout section="todos" title="待办">
     <div className="life-task-board">
       <DailyBasicsPlanner key={fromPlan??''} initialDate={date} fromPlan={fromPlan} todoStore={store} initialTodo={schedule} onPlanned={setPlanned} />
-      <section className="life-task-list" aria-label={heading}>
-        <h2>{heading}</h2><AddTodo store={store} onAdd={()=>{setAll(true);setCategory('task');setQuery('');if(task)navigate('/life/todos');}}/>
+      <section className="life-task-list" aria-label={task?'任务详情':'任务清单'}>
+        <h2>{task?'任务详情':'任务清单'}</h2>
+        {!task&&<AddTodo key={category} category={category} store={store} onAdd={()=>choose(category)}/>}
         {store.error&&<p role="alert">{store.error} <button type="button" onClick={store.retry}>重试保存</button></p>}
+        {store.readFailed&&<p className="life-data-notice" role="status">云端待办未读取成功，当前显示本机可用记录。 <button type="button" onClick={()=>window.dispatchEvent(new Event(CLOUD_REFRESH_EVENT))}>重新读取</button></p>}
         {!task&&<div className="life-task-filters">
-          <button type="button" aria-pressed={!all&&category==='task'&&!query} onClick={()=>{setAll(false);setCategory('task');setQuery('');}}>今天</button>
-          <button type="button" aria-pressed={all&&category==='task'} onClick={()=>{setAll(true);setCategory('task');}}>全部待办</button>
-          <button type="button" aria-pressed={category==='success'} onClick={()=>setCategory('success')}>已完成</button>
-          <select aria-label="旧清单分类" value={category==='learn'||category==='daily'?category:''} onChange={event=>{if(event.target.value)setCategory(event.target.value as TodoType);}}><option value="">其他分类</option><option value="learn">构想</option><option value="daily">每日执行</option></select>
+          {([['today','今天'],['upcoming','未来 7 天'],['task','全部待办'],['success','已完成']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={view===value} onClick={()=>choose(value)}>{label}</button>)}
+          <select aria-label="其他清单" value={view==='learn'||view==='daily'?view:''} onChange={event=>choose((event.target.value||'today') as typeof view)}><option value="">其他分类</option><option value="learn">构想</option><option value="daily">每日执行</option></select>
           <input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="搜索当前清单" aria-label="搜索当前清单" />
         </div>}
-        {visible.map(item=><TodoEntry key={item.id} item={item} store={store}/>)}
-        {!visible.length&&<p>{store.loading?'正在读取…':showFiltered?'暂无匹配待办。':'今天暂无到期事项。'}</p>}
-        {task>0&&<Link href="/life/todos">返回待办</Link>}
+        {groups.map(([label,items])=>items.length>0&&<div className="life-task-group" key={label??'list'}>{label&&<h3 className={label==='已逾期'?'life-task-overdue':undefined}>{label} <small>{items.length}</small></h3>}{items.map(item=><TodoEntry key={item.id} item={item} store={store}/>)}</div>)}
+        {empty&&<p className="life-empty-line">{store.loading?'正在读取…':store.readFailed?'当前没有可显示的本机待办。':task?'未找到这条待办。':query?'暂无匹配待办。':view==='today'?'今天没有未安排的到期事项。':view==='upcoming'?'未来 7 天没有到期事项。':'这个清单还没有记录。'}</p>}
+        {task>0&&<Link className="life-link" href="/life/todos">返回待办</Link>}
       </section>
     </div>
   </LifeLayout>;

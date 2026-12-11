@@ -9,7 +9,7 @@ import {notesRequest} from '../../page/notes-api';
 import {nextAction,planCollection} from '../../page/note-plans';
 import {collectionPrefix} from '../../page/note-collections';
 
-type PlannerProps={initialDate?:string;fromPlan?:string;todoStore:TodoStore;initialTodo?:number;onPlanned:(ids:number[])=>void};
+type PlannerProps={initialDate?:string;fromPlan?:string;todoStore:TodoStore;initialTodo?:number;onPlanned:(value:{date:string;ids:number[]})=>void};
 export function DailyBasicsPlanner(props:PlannerProps){
  const owner=accountIdFromToken(getCookie('token'));
  return owner?<PlannerOwner key={`${owner}:${props.initialDate??''}:${props.initialTodo??''}`} owner={owner} {...props}/>:null;
@@ -41,13 +41,13 @@ function PlannerOwner({owner,initialDate,fromPlan,todoStore,initialTodo,onPlanne
     todoStore={todoStore} initialTodo={initialTodo} onPlanned={onPlanned}/>
  </section>;
 }
-function PlanDay({owner,date,days,draft,setDraft,todoStore,initialTodo,onPlanned}:{owner:number;date:string;days:string[];draft:string;setDraft:(s:string)=>void;todoStore:TodoStore;initialTodo?:number;onPlanned:(ids:number[])=>void}){
+function PlanDay({owner,date,days,draft,setDraft,todoStore,initialTodo,onPlanned}:{owner:number;date:string;days:string[];draft:string;setDraft:(s:string)=>void;todoStore:TodoStore;initialTodo?:number;onPlanned:PlannerProps['onPlanned']}){
  const [items,setItems]=useState<DailyBasic[]>([]),[selectedTodo,setSelectedTodo]=useState<number|null>(initialTodo??null),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const byId=new Map(todoStore.items.map(todo=>[todo.id,todo]));
  const todos=todoStore.items.filter(todo=>todo.type==='task'&&!todo.completed&&todo.id>0&&!items.some(item=>item.todoId===todo.id));
  const selected=selectedTodo===null?undefined:todos.find(todo=>todo.id===selectedTodo);
  const content=(selected?.content.slice(0,240)??draft).trim();
- useEffect(()=>{onPlanned(items.flatMap(item=>item.todoId?[item.todoId]:[]));return ()=>onPlanned([]);},[items,onPlanned]);
+ useEffect(()=>{onPlanned({date,ids:items.flatMap(item=>item.todoId?[item.todoId]:[])});},[date,items,onPlanned]);
  const current=useRef(items),working=useRef(false),epoch=useRef(0),alive=useRef(true);
  const apply=(next:DailyBasic[])=>{current.current=normalizeBasics(next);if(alive.current)setItems(current.current);};
  const persist=async(next:DailyBasic[])=>{
@@ -121,7 +121,7 @@ function PlanDay({owner,date,days,draft,setDraft,todoStore,initialTodo,onPlanned
   const cloud=await lifeApi<DailyBasic[]>(`/life/basics?from=${date}&to=${date}`);assertCurrentAccount(owner);await persist(cloud);
  });
  return <div className="daily-plan-day" aria-busy={busy}>
-  <p>{items.filter(item=>(item.todoId?byId.get(item.todoId)?.completed:undefined)??item.completed).length} / {items.length} 已完成</p>
+  <p className="daily-plan-progress">已安排 {items.length}/3 · 已完成 {items.filter(item=>(item.todoId?byId.get(item.todoId)?.completed:undefined)??item.completed).length}</p>
   {notice&&<p role="status">{notice} <button disabled={busy} onClick={()=>void load()}>刷新</button></p>}
   {items.map((item,index)=>{
     const todo=item.todoId?byId.get(item.todoId):undefined;

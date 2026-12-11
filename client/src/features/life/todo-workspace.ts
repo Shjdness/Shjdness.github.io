@@ -14,6 +14,20 @@ export function todoTime(value?: Date | string | null) {
   const time = value ? new Date(value).getTime() : NaN;
   return Number.isFinite(time) ? time : 0;
 }
+export function todoAgenda(items:LifeTodo[],today:string,now:number,plannedToday:ReadonlySet<number>) {
+  const start=new Date(today+'T00:00:00+08:00').getTime();
+  const tomorrow=start+86_400_000;
+  const limit=start+8*86_400_000;
+  const overdue:LifeTodo[]=[],dueToday:LifeTodo[]=[],upcoming:LifeTodo[]=[];
+  for(const item of todosInColumn(items,'task')) {
+    const due=todoTime(item.deadlineAt);
+    if(!due)continue;
+    if(due<=now)overdue.push(item);
+    else if(due<tomorrow&&!plannedToday.has(item.id))dueToday.push(item);
+    else if(due>=tomorrow&&due<limit)upcoming.push(item);
+  }
+  return {overdue,dueToday,upcoming};
+}
 export function todosInColumn(items: LifeTodo[], type: TodoType, query = '') {
   const search = query.trim().toLocaleLowerCase();
   return items.filter(item => todoColumn(item) === type && item.content.toLocaleLowerCase().includes(search)).sort((a, b) => {
