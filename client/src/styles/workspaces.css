@@ -116,6 +116,7 @@
 .life-month-nav button { min-width:2.25rem; }
 .life-calendar-tools select { flex:0 1 auto; max-width:12rem; }
 .life-calendar-month .calendar-grid { margin-top:.35rem; }
+.life-calendar-month .calendar-weekdays { color:var(--ink-muted); }
 .life-calendar-month .calendar-day { display:grid; justify-items:center; align-content:center; gap:.3rem; min-height:3.3rem; padding:.15rem; border:1px solid transparent; }
 .life-calendar-month .calendar-day[aria-current="date"] { border-color:var(--accent); }
 .life-calendar-month .calendar-day.selected { outline:2px solid var(--accent); outline-offset:-2px; color:var(--ink); background:var(--surface-input); }
@@ -128,6 +129,8 @@
 :is(.life-calendar-marks,.life-calendar-legend) i.focus { background:#548aec; }
 .life-day-agenda > div { grid-template-columns:minmax(0,1fr); }
 .life-day-agenda article { min-width:0; overflow-wrap:anywhere; }
+.life-day-agenda article p { color:var(--ink); font-size:.84rem; }
+.life-day-agenda [role="status"] { color:var(--ink-muted); }
 .life-day-agenda article a { text-decoration:underline; text-underline-offset:.14rem; }
 .life-deadline-item time { font-variant-numeric:tabular-nums; color:var(--accent); }
 @media(min-width:960px) {
