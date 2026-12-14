@@ -1,0 +1,110 @@
+.today-stack{display:grid;gap:1rem;min-width:0;grid-template-columns:minmax(0,1fr)}
+.daily-planner nav{flex-wrap:wrap}
+.daily-planner input[type=date]{width:auto;min-width:0;max-width:100%}
+.life-panel:has(.schedule-grid,.schedule-list){width:min(100%,72rem)}
+.schedule-tools,.schedule-tabs,.schedule-preview footer{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.schedule-tools{margin-bottom:1rem}
+.schedule-tools .schedule-tabs{margin-left:auto}
+.schedule-tabs{padding:.22rem;background:var(--surface-inner);border-radius:.8rem;gap:.15rem}
+.schedule-tools :is(button,input,select,a),.event-dialog :is(button,input,select,textarea),.schedule-add,.schedule-preview footer :is(button,a){
+ min-width:0;max-width:100%;min-height:2.4rem;border:1px solid var(--surface-edge);background:var(--surface-input);padding:.4rem .68rem;border-radius:.6rem;color:inherit;font-size:.9rem
+}
+.schedule-tools button{min-width:2.5rem}
+.schedule-tools input{width:auto}
+.schedule-tabs :is(button,a){background:transparent;border-color:transparent}
+.schedule-tabs :is([aria-current=page],[aria-pressed=true]),.schedule-tools .schedule-primary,.event-dialog .schedule-primary{color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent);font-weight:700}
+.schedule-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.28rem;touch-action:pan-y}
+.schedule-grid>strong{text-align:center;font-weight:500;padding:.3rem;color:var(--ink-muted)}
+.schedule-grid>button,.schedule-grid>span{height:5.65rem;min-width:0;padding:.32rem;display:flex;align-items:flex-start;flex-direction:column;border:1px solid transparent;border-radius:.65rem;gap:.13rem;overflow:hidden}
+.schedule-grid>span{opacity:.45;padding-left:.75rem}
+.schedule-grid>button{background:var(--surface-inner)}
+.schedule-grid>button:hover{background:var(--surface-input)}
+.schedule-grid>button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--surface-inner))}
+.schedule-grid b{font-size:.95rem;font-weight:600;line-height:1.6rem;text-align:center;width:1.6rem;border-radius:50%}
+.schedule-grid [aria-current=date] b{background:var(--accent);color:white}
+[data-kind="个人"]{--tint:#549cf6}
+[data-kind="学习"]{--tint:#38b893}
+[data-kind="项目"]{--tint:#ac87ef}
+[data-kind="重要"]{--tint:#f69a47}
+.schedule-grid [data-kind]{width:100%;text-align:left;font-size:.76rem;line-height:1.18rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--tint);background:color-mix(in srgb,var(--tint) 17%,transparent);padding-inline:.28rem;border-radius:.23rem}
+.schedule-grid small{font-size:.7rem;line-height:1rem;color:var(--ink-muted)}
+.schedule-grid [data-done=true],.agenda-rows [data-done=true] span{text-decoration:line-through;opacity:.62}
+.schedule-preview,.schedule-list>section{margin-top:.85rem;background:var(--surface-inner);border:1px solid var(--surface-edge);border-radius:.9rem;padding:.85rem 1rem}
+.today-stack .schedule-preview{margin:0}
+.schedule-preview header,.schedule-list header,.event-dialog header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.4rem;font-weight:650}
+.schedule-preview header a,.schedule-list header button,.schedule-preview footer a{color:var(--accent);font-size:.88rem}
+.schedule-list header button{width:2.4rem;height:2.3rem;font-size:1.15rem}
+.agenda-rows>:is(button,a){width:100%;display:flex;align-items:center;flex-wrap:wrap;gap:.65rem;text-align:left;min-height:2.8rem;padding:.55rem 0}
+.agenda-rows>*+*{border-top:1px solid var(--surface-edge)}
+.agenda-rows time,.agenda-rows small,.agenda-rows em,.schedule-preview footer span{color:var(--ink-muted);font-size:.82rem;font-variant-numeric:tabular-nums;font-style:normal}
+.agenda-rows time{min-width:6rem}
+.agenda-rows span{flex:1;min-width:5rem;overflow-wrap:anywhere}
+.agenda-rows small{display:block}
+.agenda-rows em{color:var(--accent)}
+.agenda-rows i,.schedule-tabs i{display:inline-block;background:var(--tint);width:.53rem;height:.53rem;border-radius:50%}
+.schedule-tabs i{margin-right:.35rem}
+.schedule-preview footer,.schedule-add{margin-top:.6rem}
+.schedule-preview .agenda-rows span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.event-dialog{position:fixed;margin:auto;width:min(30rem,96vw);max-height:90dvh;background:var(--surface);color:var(--ink);border:1px solid var(--surface-edge);border-radius:1rem;backdrop-filter:blur(38px);padding:1rem}
+.event-dialog::backdrop{background:#020b19a8}
+.event-dialog form{display:grid;gap:.8rem;grid-template-columns:minmax(0,1fr)}
+.event-dialog label,.event-time{display:flex;align-items:center;gap:.45rem;justify-content:space-between}
+.event-time input{width:auto}
+.event-dialog select{max-width:65%}
+.event-dialog input[type=checkbox]{width:1.25rem;accent-color:var(--accent)}
+.event-dialog button:disabled{opacity:.55}
+.event-dialog .life-task-overdue{color:var(--accent)}
+@media(max-width:650px){
+ .life-panel:has(.schedule-grid,.schedule-list,.today-stack){padding:.6rem}
+ .life-page:has(.schedule-tools,.today-stack){padding-top:.7rem}
+ .life-panel:has(.schedule-tools,.today-stack) h1{font-size:1.35rem;margin-bottom:.35rem}
+ .schedule-tools{margin-bottom:.4rem}
+ .schedule-grid>strong{font-size:.8rem;padding:.1rem}
+ .schedule-grid b{line-height:1.35rem;width:1.35rem}
+ .schedule-grid small{line-height:.84rem}
+ .schedule-tools input[type=month]{max-width:8.2rem}
+ .today-stack .daily-plan-day{grid-template-columns:minmax(0,1fr)}
+ .today-stack .daily-plan-day>form{min-width:0}
+ .daily-planner>nav button{white-space:nowrap;font-size:.86rem}
+ .daily-planner>nav input[type=date]{width:100%;text-align:center}
+ .life-task-actions label{min-width:0;max-width:100%}
+ .life-task-actions input{max-width:100%}
+ .event-dialog{max-width:100vw}
+ .schedule-preview .agenda-rows em{font-size:.72rem}
+ .schedule-preview .agenda-rows time{min-width:5.1rem;font-size:.75rem}
+ .schedule-grid{gap:2px}
+ .schedule-grid>button,.schedule-grid>span{height:4.75rem;border-radius:.36rem;padding:.12rem 0;align-items:center;gap:.08rem}
+ .schedule-grid [data-kind]{font-size:.65rem;line-height:1rem;padding-inline:1px;border-width:2px}
+ .schedule-tools{gap:.28rem}
+ .schedule-tools .schedule-tabs{margin-left:0}
+ .schedule-tools :is(button,input,select,a),.event-dialog :is(button,input,select){font-size:.82rem;padding:.32rem .42rem}
+ .schedule-preview,.schedule-list>section{padding:.6rem}
+ .event-dialog{margin:auto auto 0;width:100%;border-radius:1rem 1rem 0 0;padding:.85rem .7rem max(1rem,env(safe-area-inset-bottom))}
+ .event-time{font-size:.82rem;gap:.2rem}
+ .event-time input{flex:1}
+ .agenda-rows>:is(button,a){gap:.4rem}
+}
+
+[data-color-mode="dark"] .schedule-grid [aria-current=date] b{color:#101829}
+.daily-planner :is(select,input[type=date]){border-radius:.5rem;padding:.37rem;min-height:2.3rem}
+.schedule-preview .agenda-rows span{min-width:4.7rem}
+.schedule-preview header a{white-space:nowrap}
+@media(min-width:960px){
+ .life-panel:has(.schedule-tools){padding:1.2rem 1.5rem}
+ .life-panel:has(.schedule-tools) h1{font-size:1.65rem;margin-bottom:.45rem}
+ .schedule-grid>button{padding:.2rem .35rem;gap:1px}
+}
+
+.schedule-month{position:relative;display:inline-flex;align-items:center;justify-content:center;font-weight:650;min-height:2.4rem;padding:0 .45rem;border-radius:.5rem}
+.schedule-month:focus-within{outline:2px solid var(--accent)}
+.schedule-month input[type=month]{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.schedule-month input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.schedule-grid [aria-current=date] b{width:1.6rem;line-height:1.6rem}
+@media(max-width:650px){
+ .schedule-grid [data-kind]{text-overflow:clip;font-size:.625rem;padding-inline:0}
+ .schedule-grid [aria-current=date] b{width:1.4rem;line-height:1.4rem}
+ .schedule-month{font-size:.88rem}
+ .schedule-preview header{font-size:.88rem}
+ .schedule-preview header a{font-size:.79rem}
+ .life-page:has(.schedule-tools,.today-stack){padding-top:1.4rem}
+}

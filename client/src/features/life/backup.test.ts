@@ -89,3 +89,22 @@ describe('personal backup validation', () => {
     await expect(decryptBackup({...modern,ciphertext:legacy.ciphertext},'modern-fixture-passphrase',12)).rejects.toThrow('口令错误');
   });
 });
+
+it('roundtrips the schedule-only extension and rejects a foreign event',async()=>{
+ const backup:Backup=await fixture();
+ backup.version=6;
+ for(const name of [...REPORT_BACKUP_TABLES,'lifeReportAnalyses']){backup.data[name]=[];backup.counts[name]=0}
+ const row={ownerId:12,deleted:0,id:crypto.randomUUID(),revision:crypto.randomUUID(),content:'schedule',category:'学习',startAt:1800000000000,endAt:1800003600000,allDay:0,location:'',notes:'',todoId:5};
+ backup.data.lifeEvents=[row];backup.counts.lifeEvents=1;
+ await rehash(backup);
+ const pass='fixture password longer than 12';
+ expect((await decryptBackup(await encryptBackup(backup,pass),pass,12)).data.lifeEvents).toEqual([row]);
+ backup.version=7;
+ for(const name of ['lifeCheckins','lifeCheckinRevisions','lifeCheckinDraftCopies','lifeReportCheckinArchives','lifeReportCheckinAnalysisArchives','lifeReportBriefArchives']){
+  backup.data[name]=[];backup.counts[name]=0;
+ }
+ await rehash(backup);
+ expect((await validateBackup(backup,12)).version).toBe(7);
+ row.ownerId=42;await rehash(backup);
+ await expect(validateBackup(backup,12)).rejects.toThrow('日程');
+});

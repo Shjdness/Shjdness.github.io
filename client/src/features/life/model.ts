@@ -2,7 +2,7 @@ import { endpoint } from '../../main';
 import { accountIdFromToken, currentWritePause, pauseWrites, SyncPauseError,SyncConflictError } from '../../data/local-first';
 import { getCookie } from 'typescript-cookie';
 
-export type LifeSection = 'todos' | 'habits' | 'calendar' | 'pomodoro' | 'rss' | 'reports' | 'check-in' | 'plans' | 'data';
+export type LifeSection = 'todos' | 'habits' | 'calendar' | 'rss' | 'reports' | 'check-in' | 'plans' | 'data';
 export type Habit = { id: number; name: string; description: string; color: string; active: number; clientKey?: string | null };
 export type Log = { habitId: number; date: string; completed: number };
 export type DailyNote = { id?: number; date: string; content: string; updatedAt: Date | string };
@@ -99,7 +99,7 @@ export async function lifeApi<T>(path: string, init?: RequestInit, timeoutOverri
         throw new SyncPauseError(detail?.message || '今日数据库额度已耗尽，本地更改已保留', retryAt);
       }
       assertSession();
-      if (response.status === 409 && path.startsWith('/life/basics')) {
+      if (response.status === 409 && (path.startsWith('/life/basics') || path==='/life/events')) {
         throw new SyncConflictError(detail ?? { message: '每日事项需要核对，原始内容已保留' });
       }
       throw new Error(detail?.message || text || `Request failed: ${response.status}`);

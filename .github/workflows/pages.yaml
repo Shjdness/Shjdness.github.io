@@ -46,7 +46,7 @@ jobs:
           done
           for attempt in $(seq 1 36); do
             archive="$(curl --fail --silent --max-time 15 "$API_URL/life-archive-capabilities" || true)"
-            if echo "$archive" | grep -Fq '"readOnly":true' && echo "$archive" | grep -Fq '"reportBackupV5":true'; then break; fi
+            if echo "$archive" | grep -Fq '"events":1' && echo "$archive" | grep -Fq '"readOnly":true' && echo "$archive" | grep -Fq '"reportBackupV5":true'; then break; fi
             if [ "$attempt" = 36 ]; then echo 'Life archive API not ready' >&2; exit 1; fi
             sleep 10
           done

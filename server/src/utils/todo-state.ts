@@ -11,10 +11,10 @@ export function todoState(existing: StoredTodo | undefined, patch: TodoPatch, no
   const changedType = existing && type !== existing.type;
   const completed = type === 'success' ? true : type === 'daily' ? false
     : patch.completed ?? (changedType ? false : existing?.completed === 1);
-  const deadlineAt = type !== 'task' ? null : patch.deadlineAt
+  const deadlineAt = type !== 'task' || patch.deadlineAt === null ? null : patch.deadlineAt
     ? new Date(patch.deadlineAt)
-    : existing?.type === 'task' && existing.deadlineAt
-      ? existing.deadlineAt : new Date(now.getTime() + ACTION_WINDOW);
+    : existing?.type === 'task'
+      ? existing.deadlineAt ?? null : new Date(now.getTime() + ACTION_WINDOW);
   const completedAt = !completed ? null : patch.completedAt
     ? new Date(patch.completedAt) : existing?.completedAt ?? now;
   return { type, completed: completed ? 1 : 0, deadlineAt, completedAt, sortOrder: patch.sortOrder ?? existing?.sortOrder ?? 0 };

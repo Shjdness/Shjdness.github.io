@@ -34,7 +34,6 @@
 .site-nav-link:hover { background:var(--surface-input); }
 .site-header-spacer { height:8rem; }
 .site-header .header-clock { color:var(--ink); font-size:1rem; min-width:0; text-shadow:none; }
-.site-header .header-pomodoro { max-width:24rem; }
 @media (min-width:1500px) {
   .site-header-row { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); }
   .site-header-nav { grid-column:2; grid-row:1; }

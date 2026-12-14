@@ -1,197 +1,94 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link,useLocation,useSearch } from 'wouter';
-import { accountIdFromToken, getCached, getSyncQueue, setCached } from '../../data/local-first';
-import { getCookie } from 'typescript-cookie';
-import { CLOUD_REFRESH_EVENT, isoDayParam, lifeApi, shanghaiDay, type CalendarData } from './model';
-import { mergePendingBasicDays, mergePendingHabitData } from './sync';
-import { LifeLayout } from './layout';
-import { useTodos } from './todos';
+import {useRef,useState} from 'react';
+import {Link,useLocation,useSearch} from 'wouter';
+import {categories,dayMs} from '../../../../server/src/utils/life-events';
+import {agendaFor,datesOf,dayLabel,dayOf,preview} from './agenda';
+import {isoDayParam,shanghaiDay,type LifeTodo} from './model';
+import {LifeLayout} from './layout';
+import {useTodos} from './todos';
+import {agendaUrl,EventEditor,ReadStatus,Rows,useClock,useSchedule,type Editor} from './schedule';
 
-export function CalendarView() {
-  const [,navigate]=useLocation();
-  const {items:todos}=useTodos();
-  const query=new URLSearchParams(useSearch());
-  const requestMonth=query.get('month')??'';
-  const requestedDate=isoDayParam(query.get('date'));
-  const today=shanghaiDay();
-  const month=isoDayParam(requestMonth+'-01')?requestMonth:(requestedDate??today).slice(0,7);
-  const selected=requestedDate?.startsWith(month)?requestedDate:today.startsWith(month)?today:month+'-01';
-  const selectDay=(value:string)=>navigate('/life/calendar?'+new URLSearchParams({month:value.slice(0,7),date:value}));
-  const [snapshot,setSnapshot]=useState<{month:string;data:CalendarData;source:'local'|'cloud'}>();
-  const [failed,setFailed]=useState('');
-  const [focused,setFocused]=useState<number|null>(null);
-  const shown=snapshot?.month===month?snapshot:undefined;
-  const habits=shown?.data.habits;
-  useEffect(() => {
-    const key = `life:calendar:${month}`;
-    const start = new Date(`${month}-01T00:00:00+08:00`);
-    const nextMonth=new Date(`${month}-01T00:00:00Z`);
-    nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1);
-    const end=new Date(nextMonth.getTime()-8*3600000);
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
-    const query = new URLSearchParams({ month, start: start.toISOString(), end: end.toISOString() });
-    const dates = Array.from({ length: (end.getTime()-start.getTime())/86_400_000 },
-      (_, index) => `${month}-${String(index + 1).padStart(2, '0')}`);
-    let version = 0, active = true;
-    const load = async () => {
-      const token = getCookie('token'), ownerId = accountIdFromToken(token);
-      const request = ++version;
-      const current = () => active && version === request && getCookie('token') === token;
-      if (!ownerId) return;
-      const apply = (data:CalendarData,source:'local'|'cloud') => {
-        if (!current()) return;
-        setSnapshot({month,data,source});
-        if(source==='cloud')setFailed('');
-      };
-      try {
-        const cached = await getCached<CalendarData>(key, ownerId).catch(()=>null);
-        if (!current()) return;
-        if (cached) {
-          const local = await mergePendingHabitData({ ...cached.value, notes: cached.value.notes || [] }, cached.value, ownerId).catch(()=>cached.value);
-          apply({ ...cached.value, ...local },'local');
-        }
-        if (!current()) return;
-        const data = await lifeApi<CalendarData>(`/life/calendar?${query}`);
-        if(!current())return;
-        if(!Array.isArray(data?.habits)||!Array.isArray(data?.logs)||!Array.isArray(data?.sessions))throw Error('Invalid calendar');
-        // Read after the network response so edits made during the request
-        // are included. The cached first paint can be rendered independently.
-        const queue = await getSyncQueue(ownerId);
-        if (!current()) return;
-        const [merged, days] = await Promise.all([
-          mergePendingHabitData({ ...data, notes: data.notes || [] }, cached?.value ?? null, ownerId, queue),
-          mergePendingBasicDays(dates, data.basics || [], cached?.value.basics || [], ownerId, queue),
-        ]);
-        if (!current()) return;
-        const sessions = [...data.sessions];
-        for (const queued of queue.filter(item => item.entity === 'pomodoro' && item.action === 'create')) {
-          const payload = queued.payload as { startedAt: string; endedAt: string; focusMinutes: number; roundIndex: number; completed: boolean; taskName?: string; completedEarly?: boolean };
-          if (shanghaiDayOf(payload.startedAt).startsWith(month) && !sessions.some(value => new Date(value.startedAt).toISOString() === new Date(payload.startedAt).toISOString())) {
-            sessions.push({ ...payload, id: -(queued.id || Date.now()), startedAt: new Date(payload.startedAt), endedAt: new Date(payload.endedAt), completed: Number(payload.completed), completedEarly: Number(Boolean(payload.completedEarly)) });
-          }
-        }
-        if (!current()) return;
-        const next = { ...merged, logs: merged.logs.filter(log => log.date.startsWith(month)), notes: merged.notes.filter(note => note.date.startsWith(month)), sessions, basics: days.flat() };
-        apply(next,'cloud');
-        await setCached(key,next,ownerId).catch(()=>undefined);
-      } catch {if(current())setFailed(month);}
-    };
-    void load();
-    window.addEventListener(CLOUD_REFRESH_EVENT, load);
-    return () => { active = false; window.removeEventListener(CLOUD_REFRESH_EVENT, load); };
-  }, [month]);
-  const first=new Date(month+'-01T00:00:00Z');
-  const offset=(first.getUTCDay()+6)%7;
-  const end=new Date(first);end.setUTCMonth(end.getUTCMonth()+1);
-  const dayCount=(end.getTime()-first.getTime())/86400000;
-  const days=Array.from({length:dayCount},(_,index)=>month+'-'+String(index+1).padStart(2,'0'));
-  const changeMonth=(step:number)=>{
-    const target=new Date(first);target.setUTCMonth(target.getUTCMonth()+step);
-    const targetMonth=target.toISOString().slice(0,7);
-    if(isoDayParam(targetMonth+'-01'))selectDay(today.startsWith(targetMonth)?today:targetMonth+'-01');
-  };
-  const names=new Map(habits?.map(habit=>[habit.id,habit.name]));
-  const taskById=useMemo(()=>new Map(todos.map(todo=>[todo.id,todo])),[todos]);
-  const chosenNote=shown?.data.notes?.find(note=>note.date===selected);
-  const byDay=useMemo(()=>({
-    plans:groupByDay(shown?.data.basics??[],item=>item.date),
-    habits:groupByDay((shown?.data.logs??[]).filter(log=>log.completed&&(!focused||focused===log.habitId)),log=>log.date),
-    focus:groupByDay((shown?.data.sessions??[]).filter(session=>session.completed),session=>shanghaiDayOf(session.startedAt)),
-    due:groupByDay(todos.filter(todo=>todo.type==='task'&&!todo.completed&&todo.deadlineAt),todo=>shanghaiDayOf(todo.deadlineAt!)),
-    completed:groupByDay(todos.filter(todo=>todo.type==='task'&&todo.completed&&todo.completedAt),todo=>shanghaiDayOf(todo.completedAt!)),
-  }),[shown,focused,todos]);
-  const chosenSessions=byDay.focus.get(selected)??[],chosenLogs=byDay.habits.get(selected)??[];
-  const completed=byDay.completed.get(selected)??[],selectedPlans=byDay.plans.get(selected)??[];
-  const plannedIds=new Set(selectedPlans.flatMap(item=>item.todoId?[item.todoId]:[]));
-  const dueToday=byDay.due.get(selected)??[],dueIds=new Set(dueToday.map(todo=>todo.id));
-  const deadlines=dueToday.filter(todo=>!plannedIds.has(todo.id));
-  const showTime=(value:Date|string)=>new Date(value).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false});
-  return <LifeLayout section="calendar" title="日历">
-    <div className="life-calendar-board"><div className="life-calendar-month">
-    <div className="calendar-tools life-calendar-tools">
-      <div className="life-month-nav" aria-label="浏览月份">
-        <button type="button" aria-label="上个月" onClick={()=>changeMonth(-1)}>‹</button>
-        <input type="month" aria-label="月份" value={month} onChange={event=>{const day=isoDayParam(event.target.value+'-01');if(day)selectDay(day);}}/>
-        <button type="button" aria-label="下个月" onClick={()=>changeMonth(1)}>›</button>
-        <button type="button" onClick={()=>selectDay(today)}>今天</button>
-      </div>
-      <select aria-label="筛选习惯" value={focused??''} onChange={event=>setFocused(Number(event.target.value)||null)}>
-        <option value="">全部习惯</option>{(habits??[]).map(habit=><option key={habit.id} value={habit.id}>{habit.name}{habit.active?'':'（已停用）'}</option>)}
-      </select>
-      <Link href="/life/plans">周期计划</Link>
-    </div>
-    <div className="calendar-weekdays">{['一','二','三','四','五','六','日'].map(day=><span key={day}>{day}</span>)}</div>
-    <div className="calendar-grid">
-      {Array.from({length:offset},(_,index)=><span key={index}/>)}
-      {days.map(date=>{
-        const count=byDay.habits.get(date)?.length??0;
-        const tasks=byDay.plans.has(date)||byDay.completed.has(date)||byDay.due.has(date);
-        const focus=byDay.focus.has(date);
-        return <button key={date} type="button" onClick={()=>selectDay(date)} aria-pressed={selected===date} aria-current={date===today?'date':undefined}
-          aria-label={[date,tasks&&'待办',count&&`${count} 项习惯`,focus&&'有专注记录'].filter(Boolean).join('，')}
-          className={`calendar-day ${selected===date?'selected':''}`}>
-          <b>{Number(date.slice(-2))}</b><span className="life-calendar-marks" aria-hidden="true">{tasks&&<i className="task"/>}{count>0&&<i className="habit"/>}{focus&&<i className="focus"/>}</span>
-        </button>;
-      })}
-    </div>
-    <p className="life-calendar-legend"><span><i className="task"/>待办</span><span><i className="habit"/>习惯</span><span><i className="focus"/>专注</span></p>
-    </div>
-    <section className="calendar-detail life-day-agenda">
-      <h2>{new Date(selected+'T12:00:00+08:00').toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'})}</h2>
-      {failed===month?<p className="life-data-notice" role="status">{shown?'云端暂不可用，显示最近记录。':'该月记录暂未读取。'} <button type="button" onClick={()=>window.dispatchEvent(new Event(CLOUD_REFRESH_EVENT))}>重试</button></p>:!shown?<p role="status">正在读取日历…</p>:shown.source==='local'&&<p role="status">正在显示本机记录</p>}
-      {chosenNote?.content&&<p className="calendar-note">{chosenNote.content}</p>}
-      <nav className="workspace-filters"><Link href={'/life/todos?date='+selected}>安排这一天</Link><Link href={'/life/habits?note='+selected}>查看打卡与便签</Link></nav>
-      <div>
-        <article><strong>安排与完成</strong>
-          {selectedPlans.map(item=>{const todo=item.todoId?taskById.get(item.todoId):undefined;return <p key={item.id}>
-            {Boolean(todo?.completed??item.completed)?'✓':'○'} {todo&&todo.id>0?<Link href={'/life/todos?todo='+todo.id}>{todo.content}</Link>:todo?.content??item.content}
-            {todo?.deadlineAt&&dueIds.has(todo.id)&&<small> · {showTime(todo.deadlineAt)} 截止</small>}
-          </p>;})}
-          {completed.filter(todo=>!plannedIds.has(todo.id)).map(todo=><p key={todo.id}>✓ {todo.content}</p>)}
-          {deadlines.map(todo=><p key={todo.id} className="life-deadline-item"><time>{showTime(todo.deadlineAt!)}</time> 截止 · {todo.id>0?<Link href={'/life/todos?todo='+todo.id}>{todo.content}</Link>:todo.content}</p>)}
-          {!!shown&&!selectedPlans.length&&!completed.length&&!deadlines.length&&<p>暂无待办记录</p>}
-        </article>
-        <article><strong>习惯</strong>{chosenLogs.length?chosenLogs.map(log=><p key={log.habitId}>✓ {names.get(log.habitId)??'历史习惯'}</p>):shown&&<p>暂无打卡记录</p>}</article>
-        <article><strong>专注</strong>{shown&&<p>{chosenSessions.length} 轮 · {chosenSessions.reduce((sum,item)=>sum+item.focusMinutes,0)} 分钟</p>}
-          {chosenSessions.map(item=><p key={item.id}>{item.taskName||'专注'} · {showTime(item.startedAt)}–{showTime(item.endedAt)} · {item.focusMinutes} 分钟</p>)}
-        </article>
-      </div>
-    </section>
-    </div>
-    <CalendarSummary key={selected} date={selected}/>
-  </LifeLayout>;
+function shift(month:string,step:number){
+ const d=new Date(month+'-01');d.setUTCMonth(d.getUTCMonth()+step);
+ return d.toISOString().slice(0,7);
 }
-
-function groupByDay<T>(items:T[],dateOf:(item:T)=>string) {
-  const result=new Map<string,T[]>();
-  for(const item of items){const day=dateOf(item),group=result.get(day);if(group)group.push(item);else result.set(day,[item]);}
-  return result;
+function ListMonth({month,from,query,category,todos,now,open}:{month:string;from:string;query:string;category:string;todos:LifeTodo[];now:number;open:(e:Editor)=>void}){
+ const data=useSchedule(month);
+ const groups=datesOf(month).filter(d=>d>=from).map(date=>({date,rows:agendaFor(date,data.events,data.basics,todos)
+   .filter(r=>(!category||r.category===category)&&[r.title,r.event?.location,r.event?.notes,r.todo?.content].some(s=>s?.toLowerCase().includes(query.trim().toLowerCase())))})).filter(g=>g.rows.length);
+ return <section className="schedule-list">
+ <ReadStatus status={data.status}/>
+ {!data.status&&!groups.length&&<p className="life-empty-line">{month} · 所选范围暂无匹配日程</p>}
+ {groups.map(({date,rows})=><section key={date}>
+ <header><Link href={'/life/calendar?date='+date}>{date.slice(0,4)} 年 {dayLabel(date)} {date===shanghaiDay()?'· 今天':''}</Link>
+ <button aria-label={'添加日程 '+date} onClick={()=>open({date})}>＋</button></header>
+ <Rows rows={rows} now={now} open={event=>open({date,event})}/></section>)}
+ </section>;
 }
-
-function shanghaiDayOf(value:Date|string) {
-  const stamp=new Date(value).getTime();
-  return Number.isFinite(stamp)?new Date(stamp+8*3600000).toISOString().slice(0,10):'';
+function Agenda({selected,todos,now,open}:{selected:string;todos:LifeTodo[];now:number;open:(e:Editor)=>void}){
+ const [,navigate]=useLocation();
+ const [query,search]=useState(''),[category,filter]=useState(''),[count,setCount]=useState(2);
+ const month=selected.slice(0,7);
+ return <>
+ <div className="schedule-tools"><select aria-label="日程分类" value={category} onChange={e=>filter(e.target.value)}><option value="">全部分类</option>{categories.map(c=><option key={c}>{c}</option>)}</select>
+ <input type="search" placeholder="搜索已加载日程" value={query} onChange={e=>search(e.target.value)}/>
+ <label>从 <input aria-label="起始日期" type="date" min="2000-01-01" max="2100-12-31" value={selected} onChange={e=>{if(e.target.validity.valid&&isoDayParam(e.target.value))openDate(e.target.value)}}/></label></div>
+ {Array.from({length:count},(_,i)=>shift(month,i)).filter(m=>m<='2100-12').map(m=><ListMonth key={m} month={m} from={selected} query={query} category={category} todos={todos} now={now} open={open}/>)}
+ {shift(month,count)<='2100-12'&&<button className="schedule-add" onClick={()=>setCount(c=>c+1)}>加载 {shift(month,count)} 日程 ↓</button>}
+ </>;
+ function openDate(value:string){navigate(agendaUrl(value))}
 }
-
-function CalendarSummary({date}:{date:string}) {
-  const [span,setSpan]=useState<'day'|'week'>();
-  const [summary,setSummary]=useState<{from:string;toExclusive:string;tasks:number;habits:number;minutes:number}>();
-  const [error,setError]=useState(false);
-  const [attempt,retry]=useState(0);
-  useEffect(()=>{
-    if(!span)return;
-    setSummary(undefined);setError(false);
-    const token=getCookie('token'),owner=accountIdFromToken(token),controller=new AbortController();
-    void lifeApi<NonNullable<typeof summary>&{ownerId:number}>('/life/calendar/summary?'+new URLSearchParams({date,span}),{signal:controller.signal})
-      .then(data=>{if(!controller.signal.aborted&&getCookie('token')===token&&data.ownerId===owner)setSummary(data);})
-      .catch(()=>{if(!controller.signal.aborted&&getCookie('token')===token)setError(true);});
-    return ()=>controller.abort();
-  },[date,span,attempt]);
-  return <details className="workspace-details"><summary>按日或周查看统计</summary>
-    <div className="workspace-filters"><button type="button" aria-pressed={span==='day'} onClick={()=>setSpan('day')}>这一天</button>
-      <button type="button" aria-pressed={span==='week'} onClick={()=>setSpan('week')}>所在周</button></div>
-    {error?<p role="alert">暂时无法读取已同步统计。<button type="button" onClick={()=>retry(value=>value+1)}>重试</button></p>
-      :summary?<p>已同步 · {summary.from}{span==='week'?' 起七天':''} · 待办完成 {summary.tasks} 项 · 习惯 {summary.habits} 次 · 专注 {summary.minutes} 分钟</p>
-      :span&&<p role="status">正在汇总已同步记录…</p>}
-  </details>;
+function Month({selected,todos,now,open,select,change}:{selected:string;todos:LifeTodo[];now:number;open:(e:Editor)=>void;select:(v:string)=>void;change:(n:number)=>void}){
+ const month=selected.slice(0,7),data=useSchedule(month);
+ const days=datesOf(month),offset=(new Date(days[0]).getUTCDay()+6)%7;
+ const start=useRef([0,0]);
+ const rows=agendaFor(selected,data.events,data.basics,todos);
+ const today=shanghaiDay();
+ return <>
+ <div className="schedule-grid" onTouchStart={e=>{start.current=[e.touches[0].clientX,e.touches[0].clientY]}} onTouchEnd={e=>{
+  const dx=e.changedTouches[0].clientX-start.current[0],dy=e.changedTouches[0].clientY-start.current[1];
+  if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*2)change(dx<0?1:-1);
+ }}>
+ {Array.from('一二三四五六日').map(d=><strong key={d}>{d}</strong>)}
+ {Array.from({length:Math.ceil((offset+days.length)/7)*7},(_,i)=>{
+   const date=dayOf(Date.parse(days[0])+(i-offset)*dayMs);
+   if(!date.startsWith(month))return <span key={date}>{Number(date.slice(-2))}</span>;
+   const list=agendaFor(date,data.events,data.basics,todos);
+   return <button key={date} aria-label={date+' · '+list.length+' 项'} aria-pressed={date===selected} aria-current={date===today?'date':undefined} onClick={()=>select(date)}>
+    <b>{Number(date.slice(-2))}</b>
+    {list.slice(0,2).map(r=><span key={r.key} data-kind={r.category} data-done={r.done} title={r.title}>{r.priority?'★ ':''}{r.title}</span>)}
+    {list.length>2&&<small>+{list.length-2}</small>}
+   </button>
+ })}
+ </div>
+ <section className="schedule-preview"><header><strong>{dayLabel(selected)}{selected===today?' · 今天':''}</strong>
+ <Link href={agendaUrl(selected)}>查看全部{rows.length>4?' ('+rows.length+')':''} ›</Link></header>
+ <ReadStatus status={data.status}/>
+ <Rows rows={preview(rows,now)} now={now} open={event=>open({date:selected,event})}/>
+ <footer>{!rows.length&&!data.status&&<span>暂无日程</span>}<button onClick={()=>open({date:selected})}>＋ 添加日程</button>
+ <Link href={'/life/todos?date='+selected}>安排三件事</Link></footer></section>
+ </>;
+}
+export function CalendarView(){
+ const store=useTodos(),query=new URLSearchParams(useSearch()),[,navigate]=useLocation();
+ const [editor,open]=useState<Editor>(),now=useClock();
+ const today=shanghaiDay(),agenda=query.get('view')==='agenda';
+ const requested=isoDayParam(query.get('date'))??isoDayParam(query.get('month')+'-01');
+ const selected=requested&&requested>='2000-01-01'&&requested<='2100-12-31'?requested:today;
+ const month=selected.slice(0,7);
+ const select=(date:string)=>navigate(agenda?agendaUrl(date):'/life/calendar?date='+date);
+ const change=(n:number)=>{const m=shift(month,n);if(m>='2000-01'&&m<='2100-12')select(m+'-01')};
+ return <LifeLayout section="calendar" title="日历">
+ <div className="schedule-tools">
+ <button aria-label="上个月" onClick={()=>change(-1)}>‹</button>
+ <label className="schedule-month">{month.slice(0,4)}年{Number(month.slice(5))}月 ▾<input type="month" min="2000-01" max="2100-12" aria-label="月份" value={month} onChange={e=>{if(e.target.validity.valid&&isoDayParam(e.target.value+'-01'))select(e.target.value+'-01')}}/></label>
+ <button aria-label="下个月" onClick={()=>change(1)}>›</button>
+ <button onClick={()=>select(today)}>今天</button>
+ <div className="schedule-tabs"><Link aria-current={!agenda?'page':undefined} href={'/life/calendar?date='+selected}>月历</Link><Link aria-current={agenda?'page':undefined} href={agendaUrl(selected)}>日程</Link></div>
+ <Link href="/life/plans">周期计划</Link><button className="schedule-primary" onClick={()=>open({date:selected})}>＋ 新建</button>
+ </div>
+ {store.error&&<p role="alert">{store.error}<button onClick={store.retry}>重试</button></p>}
+ {store.readFailed&&<ReadStatus status="待办未同步"/>}
+ {agenda?<Agenda key={selected} selected={selected} todos={store.items} now={now} open={open}/>:<Month selected={selected} todos={store.items} now={now} open={open} select={select} change={change}/>}
+ {editor&&<EventEditor editor={editor} store={store} close={()=>open(undefined)} go={select}/>}
+ </LifeLayout>
 }

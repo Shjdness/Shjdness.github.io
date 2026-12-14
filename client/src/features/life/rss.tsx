@@ -5,7 +5,6 @@ import { Link } from 'wouter';
 import { SpaceSwitch, MobileLifeNav } from '../../components/header';
 import { AppearanceButton } from '../../components/appearance';
 import { accountIdFromToken, clearLegacyRssCaches, enqueueMutation, getCached, getSyncQueue, setCached } from '../../data/local-first';
-import { usePomodoro } from '../../state/pomodoro';
 import { lifeApi, type RssData, type RssGroup, type RssItem, type RssStorage, type RssSubscription } from './model';
 import { dedupeRssItems } from './rss-identity';
 
@@ -26,7 +25,6 @@ const formatBytes = (value: number) => value >= 1024 ** 3 ? `${(value / 1024 ** 
 const dedupeRss = (value: RssData): RssData => ({ ...value, items: dedupeRssItems(value.items) });
 
 export function RssView() {
-  const { timer: pomodoroTimer, running: pomodoroRunning, clock: pomodoroClock } = usePomodoro();
   const [data, setData] = useState<RssData | null>(null);
   const [filter, setFilter] = useState<'all' | 'unread' | 'starred'>('all');
   const [sourceId, setSourceId] = useState<number | null>(null);
@@ -166,7 +164,6 @@ export function RssView() {
 
   return <main className="rss-standalone"><Helmet><title>RSS | Shjdshy</title></Helmet><section className="rss-standalone-shell">
     <div className="rss-top-actions">
-      {pomodoroRunning && <Link href="/life/pomodoro" className="rss-pomodoro-status" title="打开番茄钟"><i className="ri-timer-line" />{pomodoroTimer.taskName.trim() ? `${pomodoroTimer.taskName.trim()} · ${pomodoroClock}` : pomodoroClock}</Link>}
       <AppearanceButton />
     </div>
     {message && <p className="rss-message">{message}</p>}

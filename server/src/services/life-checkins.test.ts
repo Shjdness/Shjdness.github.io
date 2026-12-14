@@ -58,6 +58,21 @@ it('exports a portable encrypted v5 backup, resets grants and restores facts und
     const vault=await checkinVault(secret),value=sample();await saveCheckin(f.raw,vault,1,'2026-11-01',{value,baseRevision:0,clientKey:key()});value.items[0].note='corrected';await saveCheckin(f.raw,vault,1,'2026-11-01',{value,baseRevision:1,clientKey:key()});
     const service=runRequestContext(f.env,f.db,()=>LifeBackupService());const token=await new SignJWT({id:1}).setProtectedHeader({alg:'HS256'}).setExpirationTime('1h').sign(new TextEncoder().encode(f.env.JWT_SECRET));
     const response=await runRequestContext(f.env,f.db,()=>service.handle(new Request('http://localhost/life/backup?version=5',{headers:{Authorization:'Bearer '+token}})));expect(response.status,await response.clone().text()).toBe(200);
+    for(const [owner,deleted] of [[1,0],[2,0],[1,1]]){
+      f.sqlite.prepare("INSERT INTO life_events VALUES(?,?,?,'meeting','项目',1800000000000,1800003600000,0,'','',NULL,?)").run(owner,key(),key(),deleted);
+    }
+    for(const version of [6,7]){
+      const exported=await runRequestContext(f.env,f.db,()=>service.handle(new Request('http://localhost/life/backup?version='+version,{headers:{Authorization:'Bearer '+token}})));
+      expect(exported.status).toBe(200);
+      const validated=await validateBackup(await exported.json(),1);
+      expect(validated.counts.lifeEvents).toBe(1);
+      expect(validated.counts.lifeCheckins).toBe(version===7?1:undefined);
+      const restore=fixture();
+      try{
+        await restore.db.insert(schema.lifeEvents).values(validated.data.lifeEvents as (typeof schema.lifeEvents.$inferInsert)[]).returning();
+        expect(restore.sqlite.prepare('SELECT content FROM life_events WHERE owner_id=1').get().content).toBe('meeting');
+      }finally{restore.sqlite.close()}
+    }
     const backup=await validateBackup(await response.json(),1);expect(backup.counts.lifeCheckins).toBe(1);expect(backup.counts.lifeCheckinRevisions).toBe(2);
     backup.data.lifeCheckinDraftCopies=[{ownerId:1,recordDate:'2026-11-01',updatedAt:Date.now(),record:withoutCheckinGrants(value)}];backup.counts.lifeCheckinDraftCopies=1;backup.sha256=await reportDigest(JSON.stringify(backup.data));await validateBackup(backup,1);
     const json=JSON.stringify(backup);for(const forbidden of [secret,f.env.JWT_SECRET,'sealedJson','contentHmac','clientKey\":'])expect(json).not.toContain(forbidden);

@@ -3,6 +3,11 @@ import { ACTION_WINDOW, todoState } from './todo-state';
 
 const now = new Date('2026-10-22T10:00:00Z');
 describe('todo workspace state transitions', () => {
+  it('keeps explicit unscheduled tasks undated through edits and clears old dates',()=>{
+    const free=todoState(undefined,{type:'task',deadlineAt:null},now);
+    expect(todoState(free,{},now).deadlineAt).toBeNull();
+    expect(todoState({...free,deadlineAt:now},{deadlineAt:null},now).deadlineAt).toBeNull();
+  });
   it('starts a 72-hour window and preserves it during content edits', () => {
     const state = todoState(undefined, { type: 'task' }, now);
     expect(state.deadlineAt?.getTime()).toBe(now.getTime() + ACTION_WINDOW);

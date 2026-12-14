@@ -1,3 +1,4 @@
+import {validEvent,type ScheduleEvent} from '../../../../server/src/utils/life-events';
 import {validateStoredAnalysis,type StoredReportAnalysis} from '../../../../server/src/utils/report-analysis-format';
 import {reportSnapshot,type LifeReportPreview} from '../../../../server/src/utils/life-report';
 import {validBackupManifest} from '../../../../server/src/utils/backup-manifest';
@@ -73,7 +74,7 @@ export async function decryptBackup(value: unknown, passphrase: string, expected
 export async function validateBackup(value: unknown, expectedOwnerId: number): Promise<Backup> {
   if (!value || typeof value !== 'object') throw new Error('备份内容无效');
   const backup = value as Backup;
-  if (backup.format !== 'shjdshy-personal-data' || ![1,2,3,4,5].includes(backup.version)) throw new Error('备份格式不受支持');
+  if (backup.format !== 'shjdshy-personal-data' || ![1,2,3,4,5,6,7].includes(backup.version)) throw new Error('备份格式不受支持');
   if (backup.ownerId !== expectedOwnerId) throw new Error('备份所属账号不符');
   if (!Number.isSafeInteger(backup.ownerId) || backup.ownerId <= 0 || !Number.isFinite(Date.parse(backup.exportedAt))) throw new Error('备份元数据无效');
   if (!backup.data || typeof backup.data !== 'object' || !backup.counts || typeof backup.counts !== 'object') throw new Error('备份数据不完整');
@@ -114,6 +115,14 @@ export async function validateBackup(value: unknown, expectedOwnerId: number): P
       await validateStoredAnalysis({...row,createdAt:time(row.createdAt),updatedAt:time(row.updatedAt)},{id:row.reportId,ownerId:expectedOwnerId,sha256:parent.snapshotSha256 as string});
     }
   }
-  if(backup.version===5){validateCheckinBackup(backup.data.lifeCheckins,backup.data.lifeCheckinRevisions,expectedOwnerId);validateCheckinDraftCopies(backup.data.lifeCheckinDraftCopies,expectedOwnerId);await validateReportCheckinArchives(backup.data.lifeReportCheckinArchives,backup.data.lifeReports,expectedOwnerId);await validateCheckinAnalysisArchives(backup.data.lifeReportCheckinAnalysisArchives,backup.data.lifeReports,backup.data.lifeReportCheckinArchives,expectedOwnerId);await validateReportBriefArchives(backup.data.lifeReportBriefArchives??[],backup.data.lifeReports,expectedOwnerId);}
+  if(backup.version>=6){
+    const ids=new Set<string>(),todos=new Set(backup.data.lifeTodos.map(t=>(t as {id:number}).id));
+    for(const value of backup.data.lifeEvents){
+      const row=value as ScheduleEvent & {ownerId:number;deleted:number};
+      if(!validEvent(row)||row.ownerId!==expectedOwnerId||row.deleted!==0||ids.has(row.id)||(row.todoId!==null&&!todos.has(row.todoId)))throw Error('日程备份无效');
+      ids.add(row.id);
+    }
+  }
+  if(backup.version===5||backup.version===7){validateCheckinBackup(backup.data.lifeCheckins,backup.data.lifeCheckinRevisions,expectedOwnerId);validateCheckinDraftCopies(backup.data.lifeCheckinDraftCopies,expectedOwnerId);await validateReportCheckinArchives(backup.data.lifeReportCheckinArchives,backup.data.lifeReports,expectedOwnerId);await validateCheckinAnalysisArchives(backup.data.lifeReportCheckinAnalysisArchives,backup.data.lifeReports,backup.data.lifeReportCheckinArchives,expectedOwnerId);await validateReportBriefArchives(backup.data.lifeReportBriefArchives??[],backup.data.lifeReports,expectedOwnerId);}
   return backup;
 }

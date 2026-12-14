@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Helmet } from 'react-helmet'
 import { getCookie, removeCookie } from 'typescript-cookie'
 import { DefaultParams, PathPattern, Redirect, Route, Switch, useLocation, useSearch } from 'wouter'
@@ -18,7 +18,6 @@ import { Tips, TipsPage } from './components/tips.tsx'
 import { useTranslation } from 'react-i18next'
 import { HomePage } from './page/home.tsx'
 import { articleSince,type ArticleView } from './page/blog-library'
-import { PomodoroProvider } from './state/pomodoro.tsx'
 import { accountIdFromToken } from './data/local-first'
 
 const FeedPage = lazy(() => import('./page/feed').then(module => ({ default: module.FeedPage })))
@@ -85,13 +84,12 @@ function App() {
     ref.current = true
   }, [])
   const favicon = useMemo(() => config.get<string>("favicon"), [config])
-  const pomodoroOwnerId = accountIdFromToken(getCookie('token')) === profile?.id ? profile.id : null
   return (
     <AppearanceShell area={location === '/' ? 'home' : 'inner'}
       className={location === '/' ? 'site-shell--home' : location.startsWith('/life') ? 'site-shell--life' : 'site-shell--blog'}>
       <ClientConfigContext.Provider value={config}>
         <ProfileContext.Provider value={profile}>
-          <PomodoroProvider key={pomodoroOwnerId ?? 'anonymous'} ownerId={pomodoroOwnerId}>
+          <Fragment key={profile?.id??"anonymous"}>
             <Helmet>
               {favicon &&
                 <link rel="icon" href={favicon} />}
@@ -146,7 +144,7 @@ function App() {
             <Route path="/life/year"><LegacyLifeCalendar /></Route>
             <Route path="/life/focus-history"><LegacyLifeCalendar /></Route>
             <RouteMe path="/life/data" paddingClassName='mx-4'><PrivateLifePage section="data" /></RouteMe>
-            <RouteMe path="/life/pomodoro" paddingClassName='mx-4'><PrivateLifePage section="pomodoro" /></RouteMe>
+            <Route path="/life/pomodoro"><Redirect to="/life/todos" /></Route>
             <Route path="/life/rss"><PrivateLifePage section="rss" /></Route>
 
             <Route path="/habits"><Redirect to="/life/habits" /></Route>
@@ -189,7 +187,7 @@ function App() {
             <Route>404: No such page!</Route>
             </Switch>
             </Suspense>
-          </PomodoroProvider>
+          </Fragment>
         </ProfileContext.Provider>
       </ClientConfigContext.Provider>
     </AppearanceShell>

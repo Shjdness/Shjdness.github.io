@@ -65,7 +65,7 @@ describe('framework upgrade compatibility and security boundary',()=>{
     for (const [path,status] of [
       ['/life/todos',403], ['/habit',403], ['/rss/storage',403], ['/feed?type=draft',403],
       ['/tag/options?scope=diary',403], ['/tag?kind=memo',200], ['/config/server',401],
-      ['/life/backup?version=5',403], ['/life/reports/mail',403], ['/life/checkins',403], ['/life/calendar/summary?date=2026-12-09&span=week',403], ['/life/todo-capabilities',200],
+      ['/life/events?month=2026-12',403], ['/life/backup?version=7',403], ['/life/backup?version=5',403], ['/life/reports/mail',403], ['/life/checkins',403], ['/life/calendar/summary?date=2026-12-09&span=week',403], ['/life/todo-capabilities',200],
     ] as const) {
       const response = await worker.fetch(new Request('http://localhost'+path),workerEnv);
       expect(response.status,path).toBe(status);

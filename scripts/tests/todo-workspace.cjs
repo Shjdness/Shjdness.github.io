@@ -1,157 +1,117 @@
-const puppeteer = require('puppeteer');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const os = require('node:os');
-const base = process.env.WORKSPACE_QA_URL || 'http://127.0.0.1:4173';
-if (!['localhost','127.0.0.1'].includes(new URL(base).hostname)) throw Error('Run against a local preview only');
-const output = fs.mkdtempSync(path.join(os.tmpdir(),'site-workspace-qa-'));
-const windowsChrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const now = Date.now();
-const iso = offset => new Date(now + offset).toISOString();
-let rows = [
-  { id:1, type:'task', content:'整理本周的模拟电路笔记', completed:0, deadlineAt:iso(72*3600000) },
-  { id:2, type:'task', content:'为下一次组会列出三个关键问题', completed:0, deadlineAt:iso(-2*3600000) },
-  { id:3, type:'learn', content:'画一张属于自己的电路学习地图', completed:0 },
-  { id:4, type:'task', content:'修好了曾经觉得很难解决的问题', completed:1, completedAt:iso(-86400000) },
-  { id:5, type:'success', content:'认真完成了一次组会汇报，也主动回答了问题', completed:1, completedAt:iso(-3600000) },
-  { id:6, type:'daily', content:'起床后：叠被子，整理桌面', completed:0, sortOrder:1 },
-  { id:7, type:'daily', content:'晚饭后：钢琴练习 20 分钟', completed:0, sortOrder:2 },
-].map(value => ({ createdAt:iso(-86400000), updatedAt:iso(0), clientKey:`fixture-${value.id}`, deadlineAt:null, completedAt:null, sortOrder:0, ...value }));
-let nextId = 20;
-let failWrites = false;
-let loseAcknowledgement = false;
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const http=require('node:http');
+const path=require('node:path');
+const Module=require('node:module');
+const load=Module._load;
+Module._load=function(id,...args){return load.call(this,id==='yargs/yargs'?'yargs':id,...args);};
+const puppeteer=Module.createRequire(path.resolve('package.json'))('puppeteer');
+const dist=path.resolve(process.env.LIFE_DIST||'client/dist');
+const contentTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.jpg':'image/jpeg'};
+const host=http.createServer(async (req,res)=>{
+  const route=new URL(req.url,'http://localhost').pathname,file=path.join(dist,path.extname(route)?route:'index.html');
+  try{const data=await fs.readFile(file);res.writeHead(200,{'content-type':contentTypes[path.extname(file)]??'application/octet-stream'}).end(data);}catch{res.writeHead(404).end();}
+});
+const profile={id:42,role:'owner',username:'合成账号',avatar:'/avatar.jpg',canWrite:true};
+const dayAt=(shift)=>new Date(Date.now()+8*3600000+shift*86400000).toISOString().slice(0,10);
+const today=dayAt(0),tomorrow=dayAt(1),after=dayAt(2);
+const tasks=[{id:4,content:'合成待办',type:'task',completed:0,deadlineAt:today+'T23:59:59+08:00'},{id:6,content:'合成逾期任务',type:'task',completed:0,deadlineAt:dayAt(-1)+'T18:00:00+08:00'},{id:7,content:'合成明日截止',type:'task',completed:0,deadlineAt:tomorrow+'T20:00:00+08:00'}];
 
-(async () => {
-  const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH || (fs.existsSync(windowsChrome) ? windowsChrome : puppeteer.executablePath());
-  const browser = await puppeteer.launch({ headless:true, executablePath, args:['--no-sandbox'] });
-  try {
-    const page = await browser.newPage();
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.setViewport({ width:1536, height:1000 });
-    await page.setCookie({ name:'token', value:'x.eyJpZCI6MX0.x', url:base });
-    await page.evaluateOnNewDocument(() => { if (!localStorage.getItem('theme')) localStorage.setItem('theme','light'); });
+let basics=[],pendingNetwork=false,stage='initial';
+let events=[],writes=0;
+const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-2026-12-14');
+(async()=>{
+  await fs.mkdir(output,{recursive:true});
+  await new Promise(resolve=>host.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+host.address().port;
+  const browser=await puppeteer.launch({executablePath:process.env.EDGE_BIN||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,protocolTimeout:18000,timeout:12000,dumpio:!!process.env.DEBUG_EDGE});
+  console.log('launched');const page=await browser.newPage();
+  const calls=[],errors=[];
+  const go=route=>page.goto(base+route,{waitUntil:'domcontentloaded'});
+  const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:14000});
+  const verify=async(selector,value)=>page.waitForFunction((css,wanted)=>[...document.querySelectorAll(css)].some(node=>node.getClientRects().length&&node.textContent.includes(wanted)),{timeout:14000},selector,value);
+  const exact=async(selector,caption)=>(await page.waitForFunction((css,value)=>[...document.querySelectorAll(css)].find(node=>node.getClientRects().length&&!node.disabled&&node.textContent.trim()===value),{timeout:14000},selector,caption)).asElement();
+  const shot=filename=>page.screenshot({path:path.join(output,filename)});
+  try{
+    page.on('pageerror',error=>errors.push(error.message));
+    page.on('dialog',dialog=>dialog.accept());
+    await page.emulateTimezone('Asia/Shanghai');
+    await page.evaluateOnNewDocument(p=>{
+      if(location.hostname!=='127.0.0.1')return;
+      document.cookie='token=fixture.'+btoa(JSON.stringify({id:p.id}))+'.fixture; Path=/';
+      localStorage.setItem('shjdshy-life-profile',JSON.stringify(p));
+    },profile);
     await page.setRequestInterception(true);
-    page.on('request', async request => {
-      if (!request.url().includes('rin-server.1322589722.workers.dev')) return request.continue();
-      const url = new URL(request.url());
-      const headers = { 'access-control-allow-origin':base, 'access-control-allow-headers':'authorization,content-type', 'access-control-allow-methods':'GET,POST,PUT,DELETE,OPTIONS' };
-      const respond = (data, status=200) => request.respond({ status, contentType:'application/json', headers, body:JSON.stringify(data) });
-      if (request.method() === 'OPTIONS') return request.respond({ status:204, headers });
-      if (url.pathname === '/user/profile') return respond({ id:1, username:'Owner', avatar:'/avatar.jpg', permission:true, canWrite:true, role:'owner' });
-      if (url.pathname.startsWith('/config')) return respond({});
-      if (url.pathname === '/life/overview') return respond({ summary:{habits:4,completed:12,focusMinutes:50,rounds:2,unread:3}, habits:[], recentRss:[], basics:[], todos:rows });
-      if (url.pathname === '/life/calendar') return respond({ habits:[], logs:[], sessions:[], notes:[], basics:[] });
-      if (url.pathname === '/feed') return respond({ size:0, data:[], hasNext:false });
-      if (url.pathname === '/life/todos' && request.method() === 'GET') return respond(rows);
-      if (url.pathname.startsWith('/life/todos') && request.method() !== 'GET') {
-        if (failWrites) return respond({ error:'Simulated offline' },503);
-        await new Promise(resolve => setTimeout(resolve,120));
-        const body = JSON.parse(request.postData() || '{}');
-        if (url.pathname === '/life/todos') {
-          let item = rows.find(row => row.clientKey === body.clientKey);
-          if (!item) { item={ id:nextId++, createdAt:iso(0), updatedAt:iso(0), completed:body.type==='success'?1:0, ...body }; rows.push(item); }
-          if (loseAcknowledgement && body.content === '确认丢失重试') { loseAcknowledgement=false; return respond({error:'Lost acknowledgement'},503); }
-          return respond({ insertedId:item.id });
+    page.on('request',async req=>{
+      const url=new URL(req.url()),method=req.method();
+      if(url.origin===base||['data:','blob:'].includes(url.protocol))return req.continue();
+      if(url.href==='https://shjdness.github.io/avatar.jpg')return req.respond({contentType:'image/jpeg',body:await fs.readFile(path.join(dist,'avatar.jpg'))});
+      if(url.hostname!=='rin-server.1322589722.workers.dev')return req.abort();
+      const headers={'access-control-allow-origin':base,'access-control-allow-headers':'Authorization, Content-Type','access-control-allow-methods':'GET, POST, DELETE, OPTIONS'};
+      const reply=(body,status=200)=>req.respond({status,headers,body:JSON.stringify(body),contentType:'application/json'});
+      if(method==='OPTIONS')return req.respond({status:204,headers});
+      const route=url.pathname.replace(/\/$/,'');
+      const input=req.postData()?JSON.parse(req.postData()):{};
+      calls.push({method,route});
+      if(route==='/user/profile')return reply(profile);
+      if(route==='/life/todos')return reply(tasks);
+      if(route==='/life/todos/4'&&method==='POST'){Object.assign(tasks[0],input,{completed:Number(input.completed)});return reply('OK');}
+      if(route==='/life/basics'&&method==='GET')return reply(basics.filter(item=>item.date>=url.searchParams.get('from')&&item.date<=url.searchParams.get('to')));
+      if(route==='/life/basics'&&method==='POST'){basics.push({...input,id:91,completed:0,revision:0});return reply({insertedId:91});}
+      if(route==='/life/basics/91'&&method==='DELETE'){basics=[];return reply('OK');}
+      if(route==='/life/events'){
+        if(pendingNetwork)return req.abort('internetdisconnected');
+        if(method==='POST'){
+          writes++;events=events.filter(e=>e.id!==input.id);
+          if(!input.remove)events.push(input);
+          return reply({revision:input.revision});
         }
-        const id = Number(url.pathname.split('/').pop());
-        if (request.method() === 'DELETE') { rows=rows.filter(item => item.id!==id); return respond('OK'); }
-        const item = rows.find(value => value.id===id);
-        if (!item) return respond('Not found',404);
-        Object.assign(item,body,{ updatedAt:iso(0) });
-        if (body.completed !== undefined) item.completed=Number(body.completed);
-        return respond('OK');
+        return reply({ownerId:42,events,basics,after:null});
       }
-      return respond([]);
+      return reply({});
     });
-    const wait = fn => page.waitForFunction(fn, { timeout:15000 });
-    const waitRows = async fn => { const end=Date.now()+15000; while (!fn(rows)) { if(Date.now()>end) throw Error('Mock server state timed out'); await new Promise(resolve=>setTimeout(resolve,80)); } };
-    const add = async (type,text) => {
-      await page.type(`.todo-column--${type} .todo-column-compose textarea`,text);
-      await page.click(`.todo-column--${type} .todo-column-compose button`);
-    };
-    await page.goto(base+'/life/todos',{waitUntil:'networkidle2'});
-    await wait(() => document.querySelectorAll('.todo-entry').length===7);
-    assert.equal(await page.$eval('.todo-columns',el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),4);
-    await add('task','浏览器验证：新增并完成');
-    await waitRows(values=>values.some(item=>item.content==='浏览器验证：新增并完成'));
-    await page.evaluate(() => [...document.querySelectorAll('.todo-entry')].find(el=>el.querySelector('textarea').value==='浏览器验证：新增并完成').querySelector('.todo-primary').click());
-    await waitRows(values=>values.find(item=>item.content==='浏览器验证：新增并完成')?.completed===1);
-    assert.equal(rows.filter(item=>item.content==='浏览器验证：新增并完成').length,1);
-    await page.click('.todo-column--learn .todo-entry .todo-primary');
-    await waitRows(values=>values.find(item=>item.id===3)?.type==='task');
-    const ideaDeadline=rows.find(item=>item.id===3).deadlineAt;
-    assert.ok(Date.parse(ideaDeadline)>Date.now()+71*3600000);
-    await page.evaluate(() => [...document.querySelectorAll('.todo-column--daily .todo-entry')].find(el=>el.querySelector('textarea').value.includes('钢琴')).querySelector('[aria-label="上移每日执行项目"]').click());
-    await waitRows(values=>values.find(item=>item.id===7).sortOrder<values.find(item=>item.id===6).sortOrder);
-    assert.equal(await page.$$eval('.todo-column--daily .todo-check',els=>els.length),0);
-    await page.reload({waitUntil:'networkidle2'});
-    await wait(() => document.querySelectorAll('.todo-entry').length===8);
-    assert.equal(rows.find(item=>item.id===3).deadlineAt,ideaDeadline);
-    failWrites=true;
-    await add('task','离线创建：刷新后仍保留');
-    await new Promise(resolve=>setTimeout(resolve,700));
-    await page.reload({waitUntil:'networkidle2'});
-    await wait(() => [...document.querySelectorAll('.todo-entry textarea')].some(el=>el.value==='离线创建：刷新后仍保留'));
-    const offlineDeadline=await page.evaluate(()=>[...document.querySelectorAll('.todo-entry')].find(el=>el.querySelector('textarea').value==='离线创建：刷新后仍保留').querySelector('.todo-deadline').title);
-    failWrites=false;
-    await page.waitForSelector('.life-sync-status:not([disabled])');
-    await page.click('.life-sync-status');
-    await waitRows(values=>values.some(item=>item.content==='离线创建：刷新后仍保留'));
-    await new Promise(resolve=>setTimeout(resolve,500));
-    await page.reload({waitUntil:'networkidle2'});
-    await wait(() => [...document.querySelectorAll('.todo-entry textarea')].some(el=>el.value==='离线创建：刷新后仍保留'));
-    assert.equal(rows.filter(item=>item.content==='离线创建：刷新后仍保留').length,1);
-    assert.equal(await page.evaluate(()=>[...document.querySelectorAll('.todo-entry')].find(el=>el.querySelector('textarea').value==='离线创建：刷新后仍保留').querySelector('.todo-deadline').title),offlineDeadline);
-    await add('learn','快速连续新增 A');
-    await add('daily','快速连续新增 B');
-    await waitRows(values=>values.some(item=>item.content==='快速连续新增 A')&&values.some(item=>item.content==='快速连续新增 B'));
-    await add('success','我主动记录了一件成功的小事');
-    await waitRows(values=>values.some(item=>item.content==='我主动记录了一件成功的小事'&&item.completed===1));
-    await page.evaluate(()=>[...document.querySelectorAll('.todo-entry')].find(el=>el.querySelector('textarea').value.includes('三个关键问题')).querySelectorAll('button')[2].click());
-    await waitRows(values=>Date.parse(values.find(item=>item.id===2).deadlineAt)>Date.now()+71*3600000);
-    loseAcknowledgement=true;
-    await add('task','确认丢失重试');
-    await waitRows(values=>values.some(item=>item.content==='确认丢失重试'));
-    await page.waitForSelector('.life-sync-status.failed');
-    await page.click('.life-sync-status');
-    await page.waitForSelector('.life-sync-status.synced');
-    assert.equal(rows.filter(item=>item.content==='确认丢失重试').length,1);
-    await page.evaluate(()=>[...document.querySelectorAll('.todo-entry')].find(el=>el.querySelector('textarea').value.includes('学习地图')).querySelectorAll('button')[1].click());
-    await page.waitForFunction(()=>location.pathname==='/life/pomodoro');
-    await page.waitForSelector('.pomodoro-task select');
-    assert.equal(await page.$eval('.pomodoro-task select',el=>el.value),'3');
-    await page.goto(base+'/life/todos',{waitUntil:'networkidle2'});
-    for (const theme of ['light','dark']) {
-      await page.evaluate(theme=>{localStorage.setItem('theme',theme); document.documentElement.setAttribute('data-color-mode',theme); document.documentElement.style.colorScheme=theme;},theme);
-      for (const width of [1536,960,390,320]) {
-        await page.setViewport({width,height:1000});
-        await new Promise(resolve=>setTimeout(resolve,250));
-        const metrics=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,nav:[...document.querySelectorAll('.site-header-nav a')].map(el=>({label:el.textContent,display:getComputedStyle(el).display})),appearance:document.querySelectorAll('[href="/appearance"]').length}));
-        assert.equal(metrics.width,metrics.scroll,JSON.stringify(metrics));
-        assert.equal(metrics.appearance,0);
-        assert.ok(metrics.nav.some(item=>item.label==='日历'&&item.display!=='none'));
-        assert.ok(metrics.nav.some(item=>item.label==='年历'&&item.display!=='none'));
-        if (width===390) {
-          await page.click('.todo-workspace-tabs button:nth-child(4)');
-          assert.equal(await page.$eval('.todo-column--daily',el=>getComputedStyle(el).display),'block');
-          assert.equal(await page.$eval('.todo-column--task',el=>getComputedStyle(el).display),'none');
-        }
-        await page.screenshot({path:path.join(output,`todos-${theme}-${width}.png`),fullPage:false});
-        console.log('viewport',theme,width,'no document overflow; navigation directly present');
-      }
+
+    const click=async text=>{console.log(stage,text);await (await exact('button,a',text)).click()};
+    const fit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('dialog[open],.schedule-grid,.today-stack')].every(el=>el.scrollWidth<=el.clientWidth+1)));
+    await page.setViewport({width:1440,height:950});
+    stage='month';await go('/life/calendar');await verify('.agenda-rows','合成待办');
+    await click('＋ 新建');await wait('dialog[open]');await page.type('[aria-label=事项名称]','会议安排');
+    await page.click('dialog input[type=checkbox]');await click('保存');
+    await verify('.agenda-rows','会议安排');
+    await page.waitForFunction(()=>!document.querySelector('.life-sync-status')&&!document.querySelector('.schedule-preview [role=status]')&&document.querySelector('.agenda-rows button'));
+    stage='offline edit';pendingNetwork=true;
+    await page.click('.agenda-rows button');await wait('dialog[open]');
+    await page.type('[aria-label=地点]','会议室');await click('保存');
+    await verify('.agenda-rows','会议室');await page.reload();
+    await verify('.agenda-rows','会议室');pendingNetwork=false;
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    for(let i=0;i<50&&!events[0]?.location;i++)await new Promise(r=>setTimeout(r,100));
+    assert.equal(events[0]?.location,'会议室');
+    stage='delete';await page.click('.agenda-rows button');await click('删除日程');
+    for(let i=0;i<50&&events.length;i++)await new Promise(r=>setTimeout(r,100));
+    assert.equal(events.length,0);
+    await page.reload();await verify('.agenda-rows','合成待办');
+    assert.equal(await page.$('.agenda-rows button'),null);
+    stage='dense';
+    events=Array.from({length:20},(_,i)=>({id:crypto.randomUUID(),revision:crypto.randomUUID(),content:'学习计划 '+i,category:'学习',startAt:Date.parse(today+'T00:00:00+08:00')+3600000*i,endAt:Date.parse(today+'T00:00:00+08:00')+3600000*(i+1),allDay:0,todoId:null,notes:'',location:''}));
+    await page.reload();await verify('.agenda-rows','学习计划');
+    assert.equal((await page.$$('.agenda-rows button,.agenda-rows a')).length,4);
+    await fit();await shot('calendar.png');
+    await click('日程');await verify('.schedule-list','学习计划 19');
+    await page.type('input[type=search]','学习计划 19');
+    await page.waitForFunction(()=>document.querySelectorAll('.agenda-rows button').length===1);
+    await page.click('.agenda-rows button');await wait('dialog[open]');await click('加入开始当天的三件事');
+    await page.waitForFunction(()=>!document.querySelector('dialog[open]'));await go('/life/todos');await verify('.daily-planner','学习计划 19');await verify('.agenda-rows','学习计划');
+    await fit();await shot('todos.png');
+    for(const width of [360,320]){
+      stage='mobile '+width;await page.setViewport({width,height:800,isMobile:true,hasTouch:true});await verify(".today-stack","今日三件事");await new Promise(resolve=>setTimeout(resolve,400));await fit();await shot('todos-'+width+'.png');
+      await go('/life/calendar');await verify('.agenda-rows','学习计划');await fit();await shot('calendar-'+width+'.png');
+      await click('＋ 新建');await wait('dialog[open]');await fit();await shot('editor-'+width+'.png');
+      await click('取消');await click('日程');await verify('.schedule-list','学习计划 19');await fit();await shot('agenda-'+width+'.png');
+      await go('/life/todos');await verify('.daily-planner','学习计划 19');
     }
-    await page.reload({waitUntil:'networkidle2'});
-    assert.equal(await page.evaluate(()=>document.documentElement.getAttribute('data-color-mode')),'dark');
-    await page.setViewport({width:960,height:900});
-    await page.evaluate(()=>localStorage.setItem('theme','light'));
-    await page.goto(base+'/life',{waitUntil:'networkidle2'});
-    await page.screenshot({path:path.join(output,'life-light.png')});
-    await page.goto(base+'/',{waitUntil:'networkidle2'});
-    await page.screenshot({path:path.join(output,'home-light.png')});
-    assert.deepEqual(errors,[]);
-    console.log('PASS: create, complete once, idea start, daily order, reload, offline retry, rapid writes, themes and navigation');
-    console.log('Screenshots:',output);
-  } finally { await browser.close(); }
-})().catch(error=>{console.error(error);process.exit(1)});
+    await page.evaluate(()=>document.documentElement.setAttribute('data-color-mode','dark'));await new Promise(r=>setTimeout(r,400));await shot('todos-dark.png');await go('/life/pomodoro');await verify('.today-stack','今日三件事');
+    assert.equal(writes,3);assert.deepEqual(errors,[]);console.log('passed',writes);
+  }catch(error){console.log(await page.evaluate(()=>{const rows=[];let el=document.querySelector('.today-stack,.schedule-grid');while(el){rows.push([el.tagName,el.className,el.clientWidth,el.scrollWidth,getComputedStyle(el).padding]);el=el.parentElement}return rows}));await shot('failure.png');console.error(stage,page.url(),calls.slice(-10),errors,error);process.exitCode=1;}
+  finally{await browser.close();host.close();}
+})().catch(error=>{console.error(error);host.close();process.exitCode=1;});

@@ -1,0 +1,168 @@
+import {useEffect,useRef,useState} from 'react';
+import {Link} from 'wouter';
+import {getCookie} from 'typescript-cookie';
+import {accountIdFromToken,enqueueMutation,getCached,getSyncQueue,setCached} from '../../data/local-first';
+import {categories,dayMs,validEvent,type EventChange,type ScheduleEvent} from '../../../../server/src/utils/life-events';
+import {CLOUD_REFRESH_EVENT,lifeApi,shanghaiDay,type DailyBasic,type LifeTodo} from './model';
+import {assertCurrentAccount,mergePendingBasicDays} from './sync';
+import {agendaFor,datesOf,dayOf,midnight,overlay,preview,timeOf,type Row} from './agenda';
+import type {TodoStore} from './todos';
+import './schedule.css';
+
+type Snapshot={events:ScheduleEvent[];basics:DailyBasic[]};
+type Page=Snapshot&{ownerId:number;after:string|null};
+export const agendaUrl=(date:string)=>'/life/calendar?view=agenda&date='+date;
+const refresh=()=>window.dispatchEvent(new Event(CLOUD_REFRESH_EVENT));
+export function useClock(){
+ const [now,setNow]=useState(Date.now);
+ useEffect(()=>{const tick=()=>setNow(Date.now());const id=setInterval(tick,30000);window.addEventListener('focus',tick);
+ return()=>{clearInterval(id);window.removeEventListener('focus',tick)}},[]);
+ return now;
+}
+export function useSchedule(month:string){
+ const [state,set]=useState<Snapshot&{month:string;status:string}>();
+ useEffect(()=>{
+   let active=true,version=0;
+   const token=getCookie('token'),owner=accountIdFromToken(token),key='life:events:'+month;
+   const load=async()=>{
+     if(!owner)return;
+     const n=++version;
+     const current=()=>active&&n===version&&token===getCookie('token');
+     const apply=async(s:Snapshot,status:string)=>{
+       const queue=await getSyncQueue(owner);
+       const events=overlay(s.events,queue.filter(i=>i.entity==='event'&&i.status!=='conflict').map(i=>i.payload as EventChange));
+       const basics=(await mergePendingBasicDays(datesOf(month),s.basics,s.basics,owner,queue)).flat();
+       if(current())set({month,events,basics,status});
+     };
+     let cached:Snapshot|undefined;
+     try{
+       cached=(await getCached<Snapshot>(key,owner))?.value;
+       if(n===1||(await getSyncQueue(owner)).some(i=>i.entity==='event'))await apply(cached??{events:[],basics:[]},cached?'本机缓存':'读取中…');
+       let after:string|null=null;
+       const next:Snapshot={events:[],basics:[]};
+       for(let page=0;page<25;page++){
+         if(!current())return;
+         const data:Page=await lifeApi<Page>('/life/events?month='+month+(after?'&after='+encodeURIComponent(after):''));
+         if(data.ownerId!==owner||!Array.isArray(data.events)||!Array.isArray(data.basics))throw Error();
+         next.events.push(...data.events);next.basics.push(...data.basics);
+         after=data.after;
+         if(!after)break;
+       }
+       if(!current())return;
+       await apply(next,after?'本月记录超过 2500 项，部分未显示':'');
+       if(current()&&!after)await setCached(key,next,owner);
+     }catch{
+       if(current())await apply(cached??{events:[],basics:[]},cached?'离线 · 显示本机记录':'暂未读取云端日程').catch(()=>{if(current())set({month,events:[],basics:[],status:'读取失败'})});
+     }
+   };
+   void load();window.addEventListener(CLOUD_REFRESH_EVENT,load);
+   return()=>{active=false;window.removeEventListener(CLOUD_REFRESH_EVENT,load)};
+ },[month]);
+ return state?.month===month?state:{events:[],basics:[],status:'读取中…'};
+}
+export function ReadStatus({status}:{status:string}){
+ return status?<span role="status" className="life-data-notice">{status} {!['本机缓存','读取中…'].includes(status)&&<button onClick={refresh}>重试</button>}</span>:null;
+}
+function countdown(e:ScheduleEvent,now:number){
+ if(e.allDay||now>=e.endAt)return '';
+ if(now>=e.startAt)return '进行中';
+ const m=Math.ceil((e.startAt-now)/60000);
+ return m>1440?'':(m>=60?Math.floor(m/60)+'小时':'')+(m%60?m%60+'分钟':'')+'后开始';
+}
+export function Rows({rows,now,open}:{rows:Row[];now:number;open:(e:ScheduleEvent)=>void}){
+ return <div className="agenda-rows">{rows.map(row=>{
+   const event=row.event;
+   const tag=event&&!row.done?countdown(event,now):'';
+   const body=<><i data-kind={row.category}/><time>{row.time}</time><span>{row.done?'✓ ':row.priority?'★ ':''}{row.title}
+    {event?.location&&<small>{event.location}</small>}
+    {event&&row.todo&&row.todo.content!==row.title&&<small>关联 · {row.todo.content}</small>}</span>{tag&&<em>{tag}</em>}</>;
+   return event?<button key={row.key} data-done={row.done} onClick={()=>open(event)}>{body}</button>:<Link key={row.key} data-done={row.done} href={row.href!}>{body}</Link>;
+ })}</div>
+}
+export type Editor={date:string;event?:ScheduleEvent;todo?:LifeTodo};
+export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoStore;close:()=>void;go:(date:string)=>void}){
+ const {event:e,date,todo}=editor;
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [owner]=useState(()=>accountIdFromToken(getCookie('token')));
+ const [title,setTitle]=useState(e?.content??todo?.content.slice(0,240)??'');
+ const [category,categorySet]=useState(e?.category??'个人');
+ const [all,setAll]=useState(!!e?.allDay);
+ const [start,setStart]=useState(e?dayOf(e.startAt):date);
+ const [end,setEnd]=useState(e?dayOf(e.endAt-(e.allDay?1:0)):date);
+ const [from,setFrom]=useState(e&&!e.allDay?timeOf(e.startAt):'09:00');
+ const [to,setTo]=useState(e&&!e.allDay?timeOf(e.endAt):'10:00');
+ const [link,setLink]=useState(e?.todoId??todo?.id??0);
+ const [notes,setNotes]=useState(e?.notes??''),[place,setPlace]=useState(e?.location??'');
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [mode,setMode]=useState<'event'|'task'>('event');
+ const [due,setDue]=useState(date);
+ useEffect(()=>{const d=dialog.current!;d.showModal();return()=>d.close()},[]);
+ const prioritize=async()=>{
+   if(!owner||!e||busy)return;
+   setBusy(true);
+   try{
+    assertCurrentAccount(owner);
+    const date=dayOf(e.startAt);
+    const payload={localId:-Date.now(),clientKey:'event:'+e.id+':'+date,date,content:e.content,todoId:e.todoId,sortOrder:3};
+    const queue=await getSyncQueue(owner);
+    if(queue.some(i=>i.entity==='event'&&(i.payload as EventChange).id===e.id))throw Error('请先同步这条日程。');
+    const existing=await lifeApi<DailyBasic[]>('/life/basics?from='+date+'&to='+date);
+    assertCurrentAccount(owner);
+    if(!existing.some(b=>b.clientKey===payload.clientKey||b.content===e.content||(e.todoId&&b.todoId===e.todoId))){
+      if(existing.length>=3)throw Error('当天已排满三件事。');
+      await enqueueMutation('basic','create',payload,owner);
+    }
+    close();refresh();go(date);
+   }catch(reason){setBusy(false);setError(reason instanceof Error?reason.message:'暂时无法安排')}
+ };
+ const save=async(remove:boolean)=>{
+  if(busy||!owner)return;
+  if(remove&&!window.confirm('删除此日程？关联待办将保留。'))return;
+  setBusy(true);
+  try{
+    assertCurrentAccount(owner);
+    if(mode==='task'){
+      if(!title.trim())throw Error('请填写待办');
+      store.add(title,'task',due?new Date(midnight(due)+dayMs-1000).toISOString():null);
+      close();if(due)go(due);return;
+    }
+    const change:EventChange={
+     ...(remove&&e?e:{id:e?.id??crypto.randomUUID(),content:title.trim(),category,allDay:Number(all),location:place.trim(),notes:notes.trim(),todoId:link||null,
+       startAt:all?midnight(start):Date.parse(start+'T'+from+':00+08:00'),
+       endAt:all?midnight(end)+dayMs:Date.parse(end+'T'+to+':00+08:00')}),
+     base:e?.revision??null,revision:crypto.randomUUID(),remove
+    };
+    if(!validEvent(change))throw Error('请填写标题，并确认结束晚于开始，跨度不超过 366 天。');
+    await enqueueMutation('event',remove?'delete':e?'update':'create',change,owner);
+    assertCurrentAccount(owner);close();refresh();if(!remove)go(start);
+  }catch(reason){setBusy(false);setError(reason instanceof Error?reason.message:'无法保存，请重试')}
+ };
+ const dates={type:'date',min:'2000-01-01',max:'2100-12-31',required:true};
+ return <dialog ref={dialog} className="event-dialog" aria-label={e?'编辑日程':'新建'} onCancel={ev=>{ev.preventDefault();if(!busy)close()}}>
+ <form onSubmit={ev=>{ev.preventDefault();void save(false)}}>
+ <header><button type="button" disabled={busy} onClick={close}>取消</button><strong>{e?'编辑日程':'新建'+(mode==='event'?'日程':'待办')}</strong><button className="schedule-primary" disabled={busy||!title.trim()}>保存</button></header>
+ {!e&&!todo&&<div className="schedule-tabs">{(['event','task'] as const).map(m=><button key={m} type="button" aria-pressed={mode===m} onClick={()=>setMode(m)}>{m==='event'?'日程':'待办'}</button>)}</div>}
+ <input aria-label="事项名称" placeholder="事项名称" autoFocus required maxLength={240} value={title} onChange={a=>setTitle(a.target.value)}/>
+ {mode==='task'?<label>截止日期<input {...dates} required={false} value={due} onChange={a=>setDue(a.target.value)}/></label>:<>
+ <div className="schedule-tabs">{categories.map(c=><button key={c} type="button" aria-pressed={c===category} onClick={()=>categorySet(c)}><i data-kind={c}/>{c}</button>)}</div>
+ <label>全天<input type="checkbox" checked={all} onChange={a=>setAll(a.target.checked)}/></label>
+ <div className="event-time">开始<input {...dates} aria-label="开始日期" value={start} onChange={a=>{if(start===end||a.target.value>end)setEnd(a.target.value);setStart(a.target.value)}}/>{!all&&<input aria-label="开始时间" type="time" required value={from} onChange={a=>setFrom(a.target.value)}/>}</div>
+ <div className="event-time">结束<input {...dates} aria-label="结束日期" value={end} onChange={a=>setEnd(a.target.value)}/>{!all&&<input aria-label="结束时间" type="time" required value={to} onChange={a=>setTo(a.target.value)}/>}</div>
+ <label>关联待办<select value={link} onChange={a=>{const id=Number(a.target.value);setLink(id);if(!title)setTitle(store.items.find(t=>t.id===id)?.content.slice(0,240)??'')}}>
+ <option value={0}>不关联</option>{!!link&&!store.items.some(t=>t.id===link)&&<option value={link}>原关联待办</option>}
+ {store.items.filter(t=>t.id>0&&((t.type==='task'&&!t.completed)||t.id===link)).map(t=><option key={t.id} value={t.id}>{t.content}</option>)}</select></label>
+ <input aria-label="地点" placeholder="地点" maxLength={160} value={place} onChange={a=>setPlace(a.target.value)}/>
+ <textarea aria-label="备注" placeholder="备注" maxLength={2000} value={notes} onChange={a=>setNotes(a.target.value)}/>
+ {e&&<button type="button" disabled={busy||e.content!==title||e.todoId!==(link||null)||dayOf(e.startAt)!==start} onClick={()=>void prioritize()}>加入开始当天的三件事</button>}
+ {e&&<button type="button" className="life-task-overdue" disabled={busy} onClick={()=>void save(true)}>删除日程</button>}
+ </>}
+ {error&&<p role="alert">{error}</p>}
+ </form></dialog>
+}
+export function TodaySchedule({store,now,open}:{store:TodoStore;now:number;open:(editor:Editor)=>void}){
+ const date=shanghaiDay(),data=useSchedule(date.slice(0,7));
+ const rows=agendaFor(date,data.events,data.basics,store.items).filter(r=>r.event||r.time.includes("截止"));
+ return <section className="schedule-preview"><header><h2>今日日程</h2><Link href={agendaUrl(date)}>查看全部{rows.length>4?' ('+rows.length+')':''} ›</Link></header>
+ <ReadStatus status={data.status}/><Rows rows={preview(rows,now)} now={now} open={event=>open({event,date})}/>
+ <button className="schedule-add" onClick={()=>open({date})}>＋ 添加日程</button></section>
+}

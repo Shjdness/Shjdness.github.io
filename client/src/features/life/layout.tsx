@@ -13,7 +13,7 @@ export function LifeDenied() {
 
 export function LifeLayout({ section: _section, title, children }: { section: LifeSection; title: string; children: React.ReactNode }) {
   return <main className="life-page"><Helmet><title>{title} - {process.env.NAME}</title></Helmet><section className="life-panel life-section">
-    <div className="life-title-row"><h1>{title}</h1>{['todos','habits','calendar','pomodoro','data'].includes(_section)&&<LifeSyncStatus showSynced={_section==='data'} />}</div>
+    <div className="life-title-row"><h1>{title}</h1>{['todos','habits','calendar','data'].includes(_section)&&<LifeSyncStatus showSynced={_section==='data'} />}</div>
     <SyncConflicts />{children}
   </section></main>;
 }

@@ -1,6 +1,6 @@
 import { getCookie } from 'typescript-cookie';
 
-export type SyncEntity = 'habit' | 'note' | 'basic' | 'todo' | 'pomodoro' | 'rss';
+export type SyncEntity = 'event' | 'habit' | 'note' | 'basic' | 'todo' | 'pomodoro' | 'rss';
 export type SyncItem = { id?: number; ownerId?: number; entity: SyncEntity; action: string; payload: unknown; createdAt: number; retryCount: number; status: 'pending' | 'syncing' | 'failed' | 'conflict'; lastError?: string; remote?: unknown };
 export class SyncConflictError extends Error {constructor(public remote:unknown) {super('云端已有不同版本；本地内容已保留，请展开冲突处理');}}
 export class SyncPauseError extends Error {constructor(message:string,public retryAt:number) {super(message);}}
@@ -77,6 +77,33 @@ export async function setCached<T>(key: string, value: T, ownerId = currentAccou
   const scopedKey = scopedCacheKey(key, ownerId);
   if (!scopedKey) throw new Error('Authenticated account required for private cache');
   await storeRequest('cache', 'readwrite', store => store.put({ key: scopedKey, value, updatedAt: Date.now() }));
+}
+
+// Commit acknowledged edits before dropping the queue entry, even if the
+// follow-up GET is unavailable. Only touch this account's month snapshots.
+export async function patchEventMonths(owner:number, change:import('../../../server/src/utils/life-events').EventChange) {
+  const prefix=accountStorageKey('life:events:',owner);
+  await storeRequest('cache','readwrite',store=>{
+    const cursor=store.openCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+    cursor.addEventListener('success',()=>{
+      const entry=cursor.result;
+      if(!entry)return;
+      const record=entry.value;
+      const month=String(entry.key).slice(prefix.length);
+      const first=Date.parse(month+'-01'),end=new Date(first);
+      end.setUTCMonth(end.getUTCMonth()+1);
+      const events=record.value.events.filter((e:{id:string})=>e.id!==change.id);
+      const include=!change.remove&&change.startAt<end.getTime()-28800000&&change.endAt>first-28800000;
+      if(include||events.length!==record.value.events.length){
+        if(include)events.push(change);
+        entry.update({...record,value:{...record.value,events}});
+      }
+      entry.continue();
+    });
+    // continue() switches a cursor request back to pending during success.
+    // Let storeRequest observe a separate, one-shot request on this transaction.
+    return store.count(IDBKeyRange.only(prefix));
+  });
 }
 
 export async function setCachedIfEmpty<T>(key: string, value: T, ownerId:number) {

@@ -8,7 +8,6 @@ import { HabitView } from '../features/life/habits';
 import { LifeDenied } from '../features/life/layout';
 import { mayAccessLife, type LifeSection } from '../features/life/model';
 import { TodoView } from '../features/life/todos';
-import { PomodoroView } from '../features/life/pomodoro';
 import { RssView } from '../features/life/rss';
 import { CheckinArchive,LifeData,ReportArchive } from '../features/life/archive';
 import { NotesPage } from './notes';
@@ -27,6 +26,5 @@ function LifeSectionPage({section,owner,canReadArchive}:{section:LifeSection;own
   if (section === 'todos') return <TodoView />;
   if (section === 'habits') return <HabitView />;
   if (section === 'calendar') return <CalendarView />;
-  if (section === 'pomodoro') return <PomodoroView />;
   return <RssView />;
 }

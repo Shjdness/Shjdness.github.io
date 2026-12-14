@@ -6,7 +6,6 @@ import { useLoginModal } from "../hooks/useLoginModal";
 import { Profile, ProfileContext } from "../state/profile";
 import { IconSmall } from "./icon";
 import { Padding } from "./padding";
-import { usePomodoro } from "../state/pomodoro";
 import { AppearanceButton } from './appearance';
 import { mayAccessLife } from '../features/life/model';
 import '../styles/workspaces.css';
@@ -62,7 +61,7 @@ function NavBar() {
                 <NavItem when={profile?.canWrite === true} title="笔记" selected={inNotes} href="/blog/notes" />
             </>}
             {isLife && <>
-                <NavItem title="待办" selected={section==='todos'||section==='pomodoro'} href="/life/todos" />
+                <NavItem title="待办" selected={section==='todos'} href="/life/todos" />
                 <NavItem title="习惯" selected={section==='habits'} href="/life/habits" />
                 <NavItem title="日历" selected={['calendar','plans','reports','focus-history','check-in','year'].includes(section)} href="/life/calendar" />
                 <NavItem title="RSS" selected={location === '/life/rss'} href="/life/rss" />
@@ -77,7 +76,6 @@ export function MobileLifeNav(){
 }
 
 function LocalClock() {
-    const { timer, running, clock } = usePomodoro();
     const [now, setNow] = useState(new Date());
     useEffect(() => {
         let timer = 0;
@@ -88,7 +86,6 @@ function LocalClock() {
     }, []);
     const date = now.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
     const time = now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-    if (running) return <Link href="/life/pomodoro" className="header-clock header-pomodoro" title={`打开番茄钟：${timer.taskName.trim() || '未命名任务'}，剩余 ${clock}`}><span className="header-date">{date}</span><span className="header-time">{time}</span><span className="header-task">{timer.taskName.trim() || '专注'}</span><span className="header-countdown">{clock}</span></Link>;
     return <time className="header-clock" dateTime={now.toISOString()}><span className="header-date">{date}</span><span className="header-time">{time}</span></time>;
 }
 

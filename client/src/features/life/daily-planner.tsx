@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {getCookie} from 'typescript-cookie';
 import {accountIdFromToken,enqueueMutation,getCached,getSyncQueue,setCached} from '../../data/local-first';
-import {CLOUD_REFRESH_EVENT,lifeApi,shanghaiDay,type DailyBasic} from './model';
+import {isoDayParam,CLOUD_REFRESH_EVENT,lifeApi,shanghaiDay,type DailyBasic} from './model';
 import {assertCurrentAccount,createForAccount,mergePendingBasics,normalizeBasics,rememberLocalId,resolveBasicId} from './sync';
 import {patchCalendarCache} from './habits';
 import type {TodoStore} from './todos';
@@ -9,12 +9,12 @@ import {notesRequest} from '../../page/notes-api';
 import {nextAction,planCollection} from '../../page/note-plans';
 import {collectionPrefix} from '../../page/note-collections';
 
-type PlannerProps={initialDate?:string;fromPlan?:string;todoStore:TodoStore;initialTodo?:number;onPlanned:(value:{date:string;ids:number[]})=>void};
+type PlannerProps={onSchedule:(day:string,todo:TodoStore['items'][number])=>void;initialDate?:string;fromPlan?:string;todoStore:TodoStore;initialTodo?:number;onPlanned:(value:{date:string;ids:number[]})=>void};
 export function DailyBasicsPlanner(props:PlannerProps){
  const owner=accountIdFromToken(getCookie('token'));
  return owner?<PlannerOwner key={`${owner}:${props.initialDate??''}:${props.initialTodo??''}`} owner={owner} {...props}/>:null;
 }
-function PlannerOwner({owner,initialDate,fromPlan,todoStore,initialTodo,onPlanned}:PlannerProps&{owner:number}){
+function PlannerOwner({owner,onSchedule,initialDate,fromPlan,todoStore,initialTodo,onPlanned}:PlannerProps&{owner:number}){
  const [selected,setSelected]=useState(initialDate),[today,setToday]=useState(shanghaiDay),[drafts,setDrafts]=useState<Record<string,string>>({});
  const [planStatus,setPlanStatus]=useState('');
  useEffect(()=>{const timer=window.setInterval(()=>setToday(shanghaiDay()),60000);return()=>window.clearInterval(timer);},[]);
@@ -34,14 +34,14 @@ function PlannerOwner({owner,initialDate,fromPlan,todoStore,initialTodo,onPlanne
  // Per-date composer buffers survive tab changes; existing local/queued records
  // remain in their original account/date cache, never moved by merely browsing.
  return <section className="today-basics daily-planner" id="daily-plan"><header><h2>{date===today?'今日三件事':'每日三件事'}</h2></header>
-  <nav aria-label="安排日期">{days.map((day,i)=><button key={day} aria-pressed={day===date} onClick={()=>setSelected(i===0?undefined:day)}>{['今天','明天','后天'][i]}</button>)}</nav>
-  <p className="daily-plan-date">{new Date(date+'T12:00:00Z').toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',weekday:'long'})}（北京时间）</p>
+  <nav aria-label="安排日期">{days.map((day,i)=><button key={day} aria-pressed={day===date} onClick={()=>setSelected(i===0?undefined:day)}>{['今天','明天','后天'][i]}</button>)}<input type="date" aria-label="指定安排日期" min="2000-01-01" max="2100-12-31" value={date} onChange={e=>{if(e.target.validity.valid)setSelected(isoDayParam(e.target.value))}}/></nav>
+  <p className="daily-plan-date">{new Date(date+'T12:00:00Z').toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',weekday:'long'})}</p>
   {planStatus&&<p role="status">{planStatus}</p>}
-  <PlanDay key={date} owner={owner} date={date} days={days} draft={drafts[date]??''} setDraft={value=>setDrafts(current=>({...current,[date]:value}))}
+  <PlanDay onSchedule={onSchedule} key={date} owner={owner} date={date} days={days} draft={drafts[date]??''} setDraft={value=>setDrafts(current=>({...current,[date]:value}))}
     todoStore={todoStore} initialTodo={initialTodo} onPlanned={onPlanned}/>
  </section>;
 }
-function PlanDay({owner,date,days,draft,setDraft,todoStore,initialTodo,onPlanned}:{owner:number;date:string;days:string[];draft:string;setDraft:(s:string)=>void;todoStore:TodoStore;initialTodo?:number;onPlanned:PlannerProps['onPlanned']}){
+function PlanDay({owner,onSchedule,date,days,draft,setDraft,todoStore,initialTodo,onPlanned}:{onSchedule:PlannerProps['onSchedule'];owner:number;date:string;days:string[];draft:string;setDraft:(s:string)=>void;todoStore:TodoStore;initialTodo?:number;onPlanned:PlannerProps['onPlanned']}){
  const [items,setItems]=useState<DailyBasic[]>([]),[selectedTodo,setSelectedTodo]=useState<number|null>(initialTodo??null),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const byId=new Map(todoStore.items.map(todo=>[todo.id,todo]));
  const todos=todoStore.items.filter(todo=>todo.type==='task'&&!todo.completed&&todo.id>0&&!items.some(item=>item.todoId===todo.id));
@@ -133,7 +133,7 @@ function PlanDay({owner,date,days,draft,setDraft,todoStore,initialTodo,onPlanned
     <details><summary>安排选项</summary><div className="daily-plan-actions"><button disabled={busy||Boolean(item.todoId&&!todo)} onClick={()=>{
       const edited=window.prompt('修改事项内容',title)?.trim();if(!edited||edited===title)return;
       if(todo)todoStore.update(todo,{content:edited.slice(0,500)});else void update(item,{content:edited.slice(0,240)});
-    }}>编辑</button><button disabled={busy||index===0} onClick={()=>void reorder(item,-1)}>前移</button><button disabled={busy||index===items.length-1} onClick={()=>void reorder(item,1)}>后移</button><select aria-label="移动到日期" value="" disabled={busy||item.id<1} onChange={e=>{if(e.target.value)void move(item,e.target.value);}}><option value="">移动到…</option>{days.filter(d=>d!==date).map(d=><option key={d} value={d}>{d}</option>)}</select></div></details>
+    }}>编辑</button>{todo&&todo.id>0&&todo.type==='task'&&<button disabled={busy} onClick={()=>onSchedule(date,todo)}>安排时间</button>}<button disabled={busy||index===0} onClick={()=>void reorder(item,-1)}>前移</button><button disabled={busy||index===items.length-1} onClick={()=>void reorder(item,1)}>后移</button><select aria-label="移动到日期" value="" disabled={busy||item.id<1} onChange={e=>{if(e.target.value)void move(item,e.target.value);}}><option value="">移动到…</option>{days.filter(d=>d!==date).map(d=><option key={d} value={d}>{d}</option>)}</select><input type="date" aria-label="移到指定日期" min="2000-01-01" max="2100-12-31" disabled={busy||item.id<1} onChange={e=>{const target=e.target.value;if(target&&target!==date&&e.target.validity.valid&&window.confirm("移动到 "+target+"？"))void move(item,target)}}/></div></details>
   </article>;})}
   <select aria-label="从待办选择" disabled={busy||items.length>=3} value={selected?.id??''} onChange={e=>setSelectedTodo(Number(e.target.value)||null)}><option value="">从待办选择</option>{todos.map(t=><option key={t.id} value={t.id}>{t.content}</option>)}</select>
   <form onSubmit={e=>{e.preventDefault();void create();}}><input aria-label="新增每日事项" value={selected?.content.slice(0,240)??draft} maxLength={240} disabled={busy||items.length>=3} placeholder={items.length>=3?'这个日期已排满':'为这个日期安排一件事'} onChange={e=>{setDraft(e.target.value);setSelectedTodo(null);}}/><button disabled={busy||!content||items.length>=3}>安排</button></form>

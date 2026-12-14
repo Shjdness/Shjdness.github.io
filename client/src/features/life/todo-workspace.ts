@@ -4,7 +4,7 @@ export const ACTION_WINDOW_MS = 72 * 60 * 60 * 1000;
 export const TODO_COLUMNS: { type: TodoType; title: string; placeholder: string }[] = [
   { type: 'task', title: '待办', placeholder: '接下来要推进的具体事情' },
   { type: 'learn', title: '未来构想', placeholder: '想尝试、了解或创造什么？' },
-  { type: 'success', title: '成功的事汇总', placeholder: '我做成了什么？采取了什么行动？' },
+  { type: 'success', title: '已完成', placeholder: '我做成了什么？采取了什么行动？' },
   { type: 'daily', title: '每日执行', placeholder: '例如：起床后叠被子；晚饭后练琴' },
 ];
 export function todoColumn(item: Pick<LifeTodo, 'type' | 'completed'>): TodoType {

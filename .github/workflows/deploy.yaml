@@ -117,7 +117,7 @@ jobs:
           test "$(curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors --connect-timeout 10 --max-time 30 "$API_URL/")" = "Hi"
           for attempt in $(seq 1 12); do
             archive="$(curl --fail --silent --show-error --connect-timeout 10 --max-time 15 "$API_URL/life-archive-capabilities" || true)"
-            if grep -Fq '"readOnly":true' <<< "$archive" && grep -Fq '"reportBackupV5":true' <<< "$archive"; then break; fi
+            if grep -Fq '"events":1' <<< "$archive" && grep -Fq '"readOnly":true' <<< "$archive" && grep -Fq '"reportBackupV5":true' <<< "$archive"; then break; fi
             if [ "$attempt" = 12 ]; then echo 'Worker did not report the read-only Life archive and v5 backup capabilities' >&2; exit 1; fi
             sleep 5
           done

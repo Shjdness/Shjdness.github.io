@@ -1,5 +1,5 @@
 import { getCookie } from 'typescript-cookie';
-import { accountIdFromToken, SyncConflictError, getCached, getSyncQueue, setCached, enqueueMutation, type SyncEntity, type SyncItem } from '../../data/local-first';
+import { patchEventMonths, accountIdFromToken, SyncConflictError, getCached, getSyncQueue, setCached, enqueueMutation, type SyncEntity, type SyncItem } from '../../data/local-first';
 import type { DailyBasic, DailyNote, Habit, Log, TodoType } from './model';
 import { lifeApi } from './model';
 
@@ -12,6 +12,13 @@ export async function sendQueuedMutation(item: { ownerId?:number; entity: string
     if(accountIdFromToken(getCookie('token'))!==account)throw Error('账号已切换，离线记录已保留');
     return result as any;
   };
+  if(item.entity==='event'){
+    const change=item.payload as import('../../../../server/src/utils/life-events').EventChange;
+    const result=await sendApi<{revision:string}>('/life/events',{method:'POST',body:JSON.stringify(change)});
+    if(!account||result?.revision!==change.revision)return false;
+    await patchEventMonths(account,change);
+    return true;
+  }
   if (item.entity === 'habit' && item.action === 'create') {
     const payload = item.payload as { localId: number; name: string; description?: string; color?: string; clientKey: string };
     const data = await sendApi<{ insertedId: number }>('/habit', { method: 'POST', body: JSON.stringify({ name: payload.name, description: payload.description, color: payload.color, clientKey: payload.clientKey }) });
@@ -188,7 +195,7 @@ function replayBasicDay(date: string, cloud: DailyBasic[], cached: DailyBasic[],
       const alreadyCloud = result.some(value => value.clientKey === payload.clientKey || value.id === mappedId);
       if (!alreadyCloud) {
         const local = dayCached.find(value => value.id === payload.localId || value.clientKey === payload.clientKey);
-        result.push(local || { id: payload.localId, date, content: payload.content || '', completed: 0, sortOrder: payload.sortOrder || 0, clientKey: payload.clientKey });
+        result.push(local || { id: payload.localId, date, content: payload.content || '', completed: 0, sortOrder: payload.sortOrder || 0, clientKey: payload.clientKey,todoId:(item.payload as DailyBasic).todoId });
       }
       continue;
     }

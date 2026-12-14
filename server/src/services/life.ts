@@ -1,3 +1,5 @@
+import { lifeEvents } from '../db/schema';
+import { validEvent, uuid, dayMs, zone } from '../utils/life-events';
 import { and, desc, eq, gte, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
 import Elysia, { t } from 'elysia';
 import { dailyBasics, habitLogs, habits, lifeDailyNotes, lifeTodos, pomodoroSessions, rssItems, users } from '../db/schema';
@@ -32,6 +34,52 @@ export function LifeService() {
     return new Elysia({ aot: false })
         .use(setup())
         .group('/life', group => group
+            .get('/events',async ({uid,lifeAccess,set,query})=>{
+                set.headers['Cache-Control']='private, no-store';
+                if(!requireLife({uid,lifeAccess,set}))return 'Forbidden';
+                if(!validPlanDay(query.month+'-01')){set.status=400;return 'Invalid month';}
+                const start=Date.parse(query.month+'-01'), next=new Date(start);
+                next.setUTCMonth(next.getUTCMonth()+1);
+                const table=lifeEvents;
+                const rows=await db.select().from(table).where(and(
+                    eq(table.ownerId,uid!),eq(table.deleted,0),lt(table.startAt,next.getTime()-zone),
+                    gte(table.startAt,start-zone-366*dayMs),gte(table.endAt,start-zone+1),
+                    query.after?sql`(${table.startAt},${table.id}) > (${Number(query.after.split(':')[0])},${query.after.split(':')[1]})`:undefined
+                )).orderBy(table.startAt,table.id).limit(101);
+                const page=rows.slice(0,100),last=page[page.length-1];
+                const basics=query.after?[]:await db.query.dailyBasics.findMany({
+                    where:and(eq(dailyBasics.ownerId,uid!),gte(dailyBasics.date,query.month+'-01'),lt(dailyBasics.date,next.toISOString().slice(0,10))),
+                    orderBy:[dailyBasics.date,dailyBasics.sortOrder],limit:100
+                });
+                return {ownerId:uid,events:page,basics,after:rows.length>100?last.startAt+':'+last.id:null};
+            },{query:t.Object({month:t.String({pattern:monthPattern}),after:t.Optional(t.String({pattern:'^[0-9]{12,13}:[a-f0-9-]{36}$'}))})})
+            .post('/events',async ({uid,lifeAccess,set,body})=>{
+                set.headers['Cache-Control']='private, no-store';
+                if(!requireLife({uid,lifeAccess,set}))return 'Forbidden';
+                const {base,remove,id,revision,content,category,startAt,endAt,allDay,location,notes,todoId}=body;
+                if(!validEvent(body)||base===revision||(remove&&!base)){set.status=400;return 'Invalid event';}
+                const ownerId=uid!,table=lifeEvents;
+                const match=and(eq(table.ownerId,ownerId),eq(table.id,id));
+                const data={revision,content:content.trim(),category,startAt,endAt,allDay,location,notes,todoId};
+                const allowed=todoId===null||remove?sql`1`:sql`exists(select 1 from life_todos where owner_id=${ownerId} and id=${todoId} and type='task')`;
+                // A scrubbed tombstone prevents late offline creates from reviving a deletion.
+                const saved=base?await db.update(table).set(remove?
+                    {revision,deleted:1,content:'',category:'',startAt:0,endAt:0,allDay:0,location:'',notes:'',todoId:null}:data
+                ).where(and(match,eq(table.deleted,0),eq(table.revision,base),allowed)).returning({revision:table.revision})
+                :await db.all(sql`insert into life_events(owner_id,id,revision,content,category,start_at,end_at,all_day,location,notes,todo_id)
+                    select ${ownerId},${id},${revision},${data.content},${category},${startAt},${endAt},${allDay},${location},${notes},${todoId}
+                    where ${allowed} on conflict(owner_id,id) do nothing returning revision`);
+                if(saved.length)return {revision};
+                const current=await db.query.lifeEvents.findFirst({where:match});
+                if(current?.revision===revision)return {revision};
+                set.status=409;
+                return current&&!current.deleted?current:{message:'日程已删除或关联待办不可用'};
+            },{body:t.Object({
+                id:t.String({pattern:uuid.source}),revision:t.String({pattern:uuid.source}),base:t.Union([t.Null(),t.String({pattern:uuid.source})]),
+                content:t.String({maxLength:240}),location:t.String({maxLength:160}),notes:t.String({maxLength:2000}),
+                category:t.String({maxLength:10}),startAt:t.Integer(),endAt:t.Integer(),allDay:t.Integer(),
+                todoId:t.Union([t.Null(),t.Integer({minimum:1})]),remove:t.Boolean()
+            })})
             .get('/todo-capabilities', () => ({ version: 2 }))
             .get('/calendar/summary', async ({uid,lifeAccess,set,query})=>{
                 if(!requireLife({uid,lifeAccess,set}))return 'Private Life access is required';
