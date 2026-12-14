@@ -1,5 +1,5 @@
 import { lifeEvents } from '../db/schema';
-import { validEvent, uuid, dayMs, zone } from '../utils/life-events';
+import { validEvent, maxEventImages, uuid, dayMs, zone } from '../utils/life-events';
 import { and, desc, eq, gte, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
 import Elysia, { t } from 'elysia';
 import { dailyBasics, habitLogs, habits, lifeDailyNotes, lifeTodos, pomodoroSessions, rssItems, users } from '../db/schema';
@@ -60,23 +60,27 @@ export function LifeService() {
                 if(!validEvent(body)||base===revision||(remove&&!base)){set.status=400;return 'Invalid event';}
                 const ownerId=uid!,table=lifeEvents;
                 const match=and(eq(table.ownerId,ownerId),eq(table.id,id));
-                const data={revision,content:content.trim(),category,startAt,endAt,allDay,location,notes,todoId};
-                const allowed=todoId===null||remove?sql`1`:sql`exists(select 1 from life_todos where owner_id=${ownerId} and id=${todoId} and type='task')`;
+                const imageIds=body.imageIds, encoded=JSON.stringify(imageIds??[]);
+                const data={...(imageIds===undefined?{}:{imageIds}),revision,content:content.trim(),category,startAt,endAt,allDay,location,notes,todoId};
+                const linked=todoId===null||remove?sql`1`:sql`exists(select 1 from life_todos where owner_id=${ownerId} and id=${todoId} and type='task')`;
+                const allowed=remove||!imageIds?.length?linked:sql`${linked} and (select count(*) from note_media
+                    where owner_id=${ownerId} and id in (select value from json_each(${encoded})))=${imageIds.length}`;
                 // A scrubbed tombstone prevents late offline creates from reviving a deletion.
                 const saved=base?await db.update(table).set(remove?
-                    {revision,deleted:1,content:'',category:'',startAt:0,endAt:0,allDay:0,location:'',notes:'',todoId:null}:data
+                    {revision,deleted:1,content:'',category:'',startAt:0,endAt:0,allDay:0,location:'',notes:'',imageIds:[],todoId:null}:data
                 ).where(and(match,eq(table.deleted,0),eq(table.revision,base),allowed)).returning({revision:table.revision})
-                :await db.all(sql`insert into life_events(owner_id,id,revision,content,category,start_at,end_at,all_day,location,notes,todo_id)
-                    select ${ownerId},${id},${revision},${data.content},${category},${startAt},${endAt},${allDay},${location},${notes},${todoId}
+                :await db.all(sql`insert into life_events(owner_id,id,revision,content,category,start_at,end_at,all_day,location,notes,todo_id,image_ids)
+                    select ${ownerId},${id},${revision},${data.content},${category},${startAt},${endAt},${allDay},${location},${notes},${todoId},${encoded}
                     where ${allowed} on conflict(owner_id,id) do nothing returning revision`);
                 if(saved.length)return {revision};
                 const current=await db.query.lifeEvents.findFirst({where:match});
                 if(current?.revision===revision)return {revision};
                 set.status=409;
-                return current&&!current.deleted?current:{message:'日程已删除或关联待办不可用'};
+                return current&&!current.deleted?current:{message:'日程已删除或关联待办、附件不可用'};
             },{body:t.Object({
                 id:t.String({pattern:uuid.source}),revision:t.String({pattern:uuid.source}),base:t.Union([t.Null(),t.String({pattern:uuid.source})]),
                 content:t.String({maxLength:240}),location:t.String({maxLength:160}),notes:t.String({maxLength:2000}),
+                imageIds:t.Optional(t.Array(t.String({pattern:uuid.source}),{maxItems:maxEventImages})),
                 category:t.String({maxLength:10}),startAt:t.Integer(),endAt:t.Integer(),allDay:t.Integer(),
                 todoId:t.Union([t.Null(),t.Integer({minimum:1})]),remove:t.Boolean()
             })})

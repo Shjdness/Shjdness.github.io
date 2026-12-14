@@ -18,7 +18,7 @@ const today=dayAt(0),tomorrow=dayAt(1),after=dayAt(2);
 const tasks=[{id:4,content:'合成待办',type:'task',completed:0,deadlineAt:today+'T23:59:59+08:00'},{id:6,content:'合成逾期任务',type:'task',completed:0,deadlineAt:dayAt(-1)+'T18:00:00+08:00'},{id:7,content:'合成明日截止',type:'task',completed:0,deadlineAt:tomorrow+'T20:00:00+08:00'}];
 
 let basics=[],pendingNetwork=false,stage='initial';
-let events=[],writes=0;
+let events=[],writes=0;const uploads=[];
 const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-2026-12-14');
 (async()=>{
   await fs.mkdir(output,{recursive:true});
@@ -36,8 +36,19 @@ const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-20
     page.on('pageerror',error=>errors.push(error.message));
     page.on('dialog',dialog=>dialog.accept());
     await page.emulateTimezone('Asia/Shanghai');
+    await page.exposeFunction('mockMediaUpload',id=>uploads.push(id));
     await page.evaluateOnNewDocument(p=>{
       if(location.hostname!=='127.0.0.1')return;
+      const request=window.fetch;
+      window.fetch=async (url,options)=>{
+        if(typeof url==='string'&&url.endsWith('/media/')&&options?.body instanceof FormData){
+          const id=options.body.get('id');
+          if(!id||!options.body.get('file')?.size)throw Error('Missing image');
+          await window.mockMediaUpload(id);
+          return Response.json({id});
+        }
+        return request(url,options);
+      };
       document.cookie='token=fixture.'+btoa(JSON.stringify({id:p.id}))+'.fixture; Path=/';
       localStorage.setItem('shjdshy-life-profile',JSON.stringify(p));
     },profile);
@@ -76,17 +87,32 @@ const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-20
     await page.setViewport({width:1440,height:950});
     stage='month';await go('/life/calendar');await verify('.agenda-rows','合成待办');
     await click('＋ 新建');await wait('dialog[open]');await page.type('[aria-label=事项名称]','会议安排');
+    await (await page.$('.event-photos input')).uploadFile(path.join(dist,'avatar.jpg'));
+    await wait('.event-photos li img');await page.click('[aria-label="预览附件 1"]');
+    await wait('.event-photos dialog img');await click('关闭原图');
+    await page.evaluate(()=>{
+      const items=new DataTransfer();
+      items.items.add(new File([new Uint8Array([0])],'extra.png',{type:'image/png'}));
+      document.querySelector('[aria-label="备注"]').dispatchEvent(new ClipboardEvent('paste',{clipboardData:items,bubbles:true}));
+    });
+    await wait('[aria-label="移除附件 2"]');await click('保存');
+    await verify('dialog [role=alert]','图片格式不正确');assert.equal(uploads.length,0);
+    await page.click('[aria-label="移除附件 2"]');
+    await fit();await shot('event-photo.png');
     await page.click('dialog input[type=checkbox]');await click('保存');
     await verify('.agenda-rows','会议安排');
     await page.waitForFunction(()=>!document.querySelector('.life-sync-status')&&!document.querySelector('.schedule-preview [role=status]')&&document.querySelector('.agenda-rows button'));
     stage='offline edit';pendingNetwork=true;
     await page.click('.agenda-rows button');await wait('dialog[open]');
+    await wait('.event-photos li img');
+    assert.equal(uploads.length,1);assert.deepEqual(events[0].imageIds,uploads);
     await page.type('[aria-label=地点]','会议室');await click('保存');
     await verify('.agenda-rows','会议室');await page.reload();
     await verify('.agenda-rows','会议室');pendingNetwork=false;
     await page.evaluate(()=>window.dispatchEvent(new Event('online')));
     for(let i=0;i<50&&!events[0]?.location;i++)await new Promise(r=>setTimeout(r,100));
     assert.equal(events[0]?.location,'会议室');
+    assert.deepEqual(events[0].imageIds,uploads);assert.equal(uploads.length,1);
     stage='delete';await page.click('.agenda-rows button');await click('删除日程');
     for(let i=0;i<50&&events.length;i++)await new Promise(r=>setTimeout(r,100));
     assert.equal(events.length,0);
@@ -106,7 +132,8 @@ const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-20
     for(const width of [360,320]){
       stage='mobile '+width;await page.setViewport({width,height:800,isMobile:true,hasTouch:true});await verify(".today-stack","今日三件事");await new Promise(resolve=>setTimeout(resolve,400));await fit();await shot('todos-'+width+'.png');
       await go('/life/calendar');await verify('.agenda-rows','学习计划');await fit();await shot('calendar-'+width+'.png');
-      await click('＋ 新建');await wait('dialog[open]');await fit();await shot('editor-'+width+'.png');
+      await click('＋ 新建');await wait('dialog[open]');await (await page.$('.event-photos input')).uploadFile(path.join(dist,'avatar.jpg'));
+      await wait('.event-photos li img');await fit();await shot('editor-'+width+'.png');
       await click('取消');await click('日程');await verify('.schedule-list','学习计划 19');await fit();await shot('agenda-'+width+'.png');
       await go('/life/todos');await verify('.daily-planner','学习计划 19');
     }

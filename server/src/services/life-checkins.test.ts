@@ -59,13 +59,14 @@ it('exports a portable encrypted v5 backup, resets grants and restores facts und
     const service=runRequestContext(f.env,f.db,()=>LifeBackupService());const token=await new SignJWT({id:1}).setProtectedHeader({alg:'HS256'}).setExpirationTime('1h').sign(new TextEncoder().encode(f.env.JWT_SECRET));
     const response=await runRequestContext(f.env,f.db,()=>service.handle(new Request('http://localhost/life/backup?version=5',{headers:{Authorization:'Bearer '+token}})));expect(response.status,await response.clone().text()).toBe(200);
     for(const [owner,deleted] of [[1,0],[2,0],[1,1]]){
-      f.sqlite.prepare("INSERT INTO life_events VALUES(?,?,?,'meeting','项目',1800000000000,1800003600000,0,'','',NULL,?)").run(owner,key(),key(),deleted);
+      f.sqlite.prepare("INSERT INTO life_events VALUES(?,?,?,'meeting','项目',1800000000000,1800003600000,0,'','',NULL,?,?)").run(owner,key(),key(),deleted,JSON.stringify([key()]));
     }
     for(const version of [6,7]){
       const exported=await runRequestContext(f.env,f.db,()=>service.handle(new Request('http://localhost/life/backup?version='+version,{headers:{Authorization:'Bearer '+token}})));
       expect(exported.status).toBe(200);
       const validated=await validateBackup(await exported.json(),1);
       expect(validated.counts.lifeEvents).toBe(1);
+      expect(validated.data.lifeEvents[0]).toHaveProperty("imageIds", [expect.any(String)]);
       expect(validated.counts.lifeCheckins).toBe(version===7?1:undefined);
       const restore=fixture();
       try{

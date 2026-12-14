@@ -1,3 +1,4 @@
+import 'remixicon/fonts/remixicon.css'
 import { treaty } from '@elysiajs/eden'
 import i18n from "i18next"
 import React from 'react'

@@ -26,6 +26,8 @@ it('scopes and pages schedules, preserves links and rejects stale writes',async(
         ].join('\n'));
         const migration=readFileSync(new URL('../../sql/0043-life-events.sql',import.meta.url),'utf8');
         await raw.batch(migration.trim().split(/;\s*(?=CREATE)/).map(statement=>raw.prepare(statement)));
+        await raw.exec("CREATE TABLE note_media(id TEXT PRIMARY KEY,owner_id INTEGER);");
+        await raw.exec(readFileSync(new URL('../../sql/0044-event-images.sql',import.meta.url),'utf8').split(';')[0]);
         const env = { DB:raw,   OWNER_GITHUB_ID:'41',S3_ACCESS_HOST:'https://example.invalid',
             JWT_SECRET:'test-only-schedule-signing-secret-32-chars',RIN_GITHUB_CLIENT_ID:'fixture',RIN_GITHUB_CLIENT_SECRET:'fixture' } as unknown as Env;
         const db=drizzle(env.DB,{schema});
@@ -54,12 +56,19 @@ it('scopes and pages schedules, preserves links and rejects stale writes',async(
         const row={id:key(),revision:key(),base:null,content:'meeting',category:'学习',startAt,endAt:startAt+3600000,allDay:0,location:'',notes:'',todoId:1,remove:false};
         expect((await request(url,a,{...row,todoId:2})).status).toBe(409);
         expect((await request(url,a,{...row,endAt:startAt})).status).toBe(400);
-        await json(url,a,row);await json(url,a,row);
+        const own=key(),foreign=key();
+        await raw.prepare("INSERT INTO note_media VALUES(?,1),(?,2)").bind(own,foreign).run();
+        expect((await request(url,a,{...row,imageIds:[foreign]})).status).toBe(409);
+        expect((await request(url,a,{...row,imageIds:[own,own]})).status).toBe(400);
+        expect((await request(url,a,{...row,imageIds:Array.from({length:7},key)})).status).toBeGreaterThanOrEqual(400);
+        await json(url,a,{...row,imageIds:[own]});await json(url,a,{...row,imageIds:[own]});
         expect((await json(month)).events).toHaveLength(1);
         expect((await json(month,b)).events).toHaveLength(0);
         expect((await json(url+'?month=2027-01')).events).toHaveLength(1);
         const patch={...row,base:row.revision,revision:key(),content:'changed'};
+        expect((await request(url,a,{...patch,imageIds:[foreign]})).status).toBe(409);
         await json(url,a,patch);
+        expect((await json(month)).events[0].imageIds).toEqual([own]);
         expect((await request(url,a,{...patch,revision:key()})).status).toBe(409);
         await raw.exec('DELETE FROM life_todos WHERE id=1');
         expect((await json(month)).events[0]).toMatchObject({content:'changed',todoId:null});
@@ -67,7 +76,8 @@ it('scopes and pages schedules, preserves links and rejects stale writes',async(
         await json(url,a,del);await json(url,a,del);
         expect((await request(url,a,row)).status).toBe(409);
         expect((await json(month)).events).toHaveLength(0);
-        await raw.batch(Array.from({length:101},()=>raw.prepare("INSERT INTO life_events VALUES(1,?,?,'x','学习',?,?,0,'','',NULL,0)").bind(key(),key(),startAt,row.endAt)));
+        expect(await raw.prepare("SELECT image_ids FROM life_events WHERE deleted=1").first('image_ids')).toBe('[]');
+        await raw.batch(Array.from({length:101},()=>raw.prepare("INSERT INTO life_events VALUES(1,?,?,'x','学习',?,?,0,'','',NULL,0,'[]')").bind(key(),key(),startAt,row.endAt)));
         const first=await json(month);
         expect(first.events).toHaveLength(100);
         expect((await json(month+'&after='+first.after)).events).toHaveLength(1);

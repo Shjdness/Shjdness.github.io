@@ -1,3 +1,4 @@
+import {imageFormat} from '../../../server/src/utils/image-format';
 import {getCookie} from 'typescript-cookie';
 import {accountIdFromToken,accountStorageKey,getCached,setCached} from '../data/local-first';
 import {endpoint} from '../main';
@@ -36,17 +37,26 @@ async function makeThumbnail(file:File) {
     finally{bitmap?.close();}
 }
 
-export async function rememberNoteImage(owner:number,token:string,file:File) {
-    if(!accountStillCurrent(owner,token))throw Error('账号已切换。');
+export function validateImageFile(file:File){
     if(!file.size||file.size>5*1024*1024)throw Error('请选择 5 MB 以内的非空图片。');
     if(!imageAccept.split(',').includes(file.type))throw Error('请选择 PNG、JPEG、GIF、WebP 或 AVIF 图片。');
-    const id=crypto.randomUUID(),name=file.name.slice(0,120)||'图片';
+}
+
+export async function rememberNoteImage(owner:number,token:string,file:File,id:string=crypto.randomUUID()) {
+    if(!accountStillCurrent(owner,token))throw Error('账号已切换。');
+    validateImageFile(file);
+    if(!imageFormat(new Uint8Array(await file.slice(0,12).arrayBuffer())))throw Error("图片格式不正确，请移除后重新选择。");
+    if(!accountStillCurrent(owner,token))throw Error('账号已切换。');
+    const name=file.name.slice(0,120)||'图片';
     await setCached<LocalImage>(localKey(owner,id),{file,name},owner);
     return {src:mediaPath(id),alt:name};
 }
 
 export async function uploadNoteImages(owner:number,token:string,content:string) {
-    const ids=noteImageIds(content);
+    await uploadImageIds(owner,token,noteImageIds(content));
+}
+
+export async function uploadImageIds(owner:number,token:string,ids:string[]) {
     if(ids.length>maxNoteImages)throw Error('Too many library images');
     for(const id of ids) {
         if(!accountStillCurrent(owner,token))throw Error('账号已切换。');

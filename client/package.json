@@ -22,9 +22,7 @@
     "@tailwindcss/typography": "^0.5.13",
     "i18next": "26.3.4",
     "i18next-http-backend": "^4.0.2",
-    "lodash": "^4.17.21",
     "mermaid": "^10.9.8",
-    "primereact": "^10.6.6",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-helmet": "^6.1.0",
@@ -48,7 +46,6 @@
   "devDependencies": {
     "@types/react": "^18.2.66",
     "@types/react-dom": "^18.2.22",
-    "@types/lodash": "^4.17.7",
     "@types/react-modal": "^3.16.3",
     "@types/react-syntax-highlighter": "^15.5.13",
     "@typescript-eslint/eslint-plugin": "^7.2.0",

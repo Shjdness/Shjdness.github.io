@@ -1,8 +1,10 @@
+import {EventPhotos,type Photo} from './event-photos';
+import {rememberNoteImage,validateImageFile} from '../../page/note-media';
 import {useEffect,useRef,useState} from 'react';
 import {Link} from 'wouter';
 import {getCookie} from 'typescript-cookie';
 import {accountIdFromToken,enqueueMutation,getCached,getSyncQueue,setCached} from '../../data/local-first';
-import {categories,dayMs,validEvent,type EventChange,type ScheduleEvent} from '../../../../server/src/utils/life-events';
+import {categories,maxEventImages,dayMs,validEvent,type EventChange,type ScheduleEvent} from '../../../../server/src/utils/life-events';
 import {CLOUD_REFRESH_EVENT,lifeApi,shanghaiDay,type DailyBasic,type LifeTodo} from './model';
 import {assertCurrentAccount,mergePendingBasicDays} from './sync';
 import {agendaFor,datesOf,dayOf,midnight,overlay,preview,timeOf,type Row} from './agenda';
@@ -74,6 +76,7 @@ export function Rows({rows,now,open}:{rows:Row[];now:number;open:(e:ScheduleEven
    const event=row.event;
    const tag=event&&!row.done?countdown(event,now):'';
    const body=<><i data-kind={row.category}/><time>{row.time}</time><span>{row.done?'✓ ':row.priority?'★ ':''}{row.title}
+    {!!event?.imageIds?.length&&<small>图片 × {event.imageIds.length}</small>}
     {event?.location&&<small>{event.location}</small>}
     {event&&row.todo&&row.todo.content!==row.title&&<small>关联 · {row.todo.content}</small>}</span>{tag&&<em>{tag}</em>}</>;
    return event?<button key={row.key} data-done={row.done} onClick={()=>open(event)}>{body}</button>:<Link key={row.key} data-done={row.done} href={row.href!}>{body}</Link>;
@@ -95,6 +98,16 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
  const [notes,setNotes]=useState(e?.notes??''),[place,setPlace]=useState(e?.location??'');
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [mode,setMode]=useState<'event'|'task'>('event');
+ const [photos,setPhotos]=useState<Photo[]>(()=>e?.imageIds?.map(id=>({id}))??[]);
+ const addPhotos=(files:File[])=>{
+   if(busy||!files.length)return;
+   try{
+     if(photos.length+files.length>maxEventImages)throw Error('最多添加 6 张图片。');
+     files.forEach(validateImageFile);
+     setPhotos([...photos,...files.map(file=>({file,id:crypto.randomUUID()}))]);
+     setError('');
+   }catch(reason){setError(reason instanceof Error?reason.message:'无法添加图片')}
+ };
  const [due,setDue]=useState(date);
  useEffect(()=>{const d=dialog.current!;d.showModal();return()=>d.close()},[]);
  const prioritize=async()=>{
@@ -130,18 +143,33 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
      ...(remove&&e?e:{id:e?.id??crypto.randomUUID(),content:title.trim(),category,allDay:Number(all),location:place.trim(),notes:notes.trim(),todoId:link||null,
        startAt:all?midnight(start):Date.parse(start+'T'+from+':00+08:00'),
        endAt:all?midnight(end)+dayMs:Date.parse(end+'T'+to+':00+08:00')}),
+     imageIds:remove?[]:photos.map(p=>p.id),
      base:e?.revision??null,revision:crypto.randomUUID(),remove
     };
     if(!validEvent(change))throw Error('请填写标题，并确认结束晚于开始，跨度不超过 366 天。');
+    if(!remove)for(const photo of photos){
+      if(!photo.file)continue;
+      const token=getCookie('token');
+      if(!token)throw Error('请登录后保存');
+      await rememberNoteImage(owner,token,photo.file,photo.id);
+    }
+    assertCurrentAccount(owner);
     await enqueueMutation('event',remove?'delete':e?'update':'create',change,owner);
     assertCurrentAccount(owner);close();refresh();if(!remove)go(start);
   }catch(reason){setBusy(false);setError(reason instanceof Error?reason.message:'无法保存，请重试')}
  };
+ const changed=e&&(notes!==e.notes||place!==e.location||category!==e.category||all!==!!e.allDay||
+   JSON.stringify(photos.map(p=>p.id))!==JSON.stringify(e.imageIds??[])||e.content!==title||e.todoId!==(link||null)||
+   dayOf(e.startAt)!==start||dayOf(e.endAt-(e.allDay?1:0))!==end||(!all&&(from!==timeOf(e.startAt)||to!==timeOf(e.endAt))));
  const dates={type:'date',min:'2000-01-01',max:'2100-12-31',required:true};
  return <dialog ref={dialog} className="event-dialog" aria-label={e?'编辑日程':'新建'} onCancel={ev=>{ev.preventDefault();if(!busy)close()}}>
- <form onSubmit={ev=>{ev.preventDefault();void save(false)}}>
+ <form onPaste={ev=>{
+   if(mode!=='event')return;
+   const files=Array.from(ev.clipboardData.files);
+   if(files.length){ev.preventDefault();addPhotos(files)}
+ }} onSubmit={ev=>{ev.preventDefault();void save(false)}}>
  <header><button type="button" disabled={busy} onClick={close}>取消</button><strong>{e?'编辑日程':'新建'+(mode==='event'?'日程':'待办')}</strong><button className="schedule-primary" disabled={busy||!title.trim()}>保存</button></header>
- {!e&&!todo&&<div className="schedule-tabs">{(['event','task'] as const).map(m=><button key={m} type="button" aria-pressed={mode===m} onClick={()=>setMode(m)}>{m==='event'?'日程':'待办'}</button>)}</div>}
+ {!e&&!todo&&<div className="schedule-tabs">{(['event','task'] as const).map(m=><button key={m} type="button" aria-pressed={mode===m} disabled={busy} onClick={()=>{if(m!==mode&&photos.length)return setError("请先保存日程或移除附件，再切换到待办。");setError("");setMode(m)}}>{m==='event'?'日程':'待办'}</button>)}</div>}
  <input aria-label="事项名称" placeholder="事项名称" autoFocus required maxLength={240} value={title} onChange={a=>setTitle(a.target.value)}/>
  {mode==='task'?<label>截止日期<input {...dates} required={false} value={due} onChange={a=>setDue(a.target.value)}/></label>:<>
  <div className="schedule-tabs">{categories.map(c=><button key={c} type="button" aria-pressed={c===category} onClick={()=>categorySet(c)}><i data-kind={c}/>{c}</button>)}</div>
@@ -153,7 +181,8 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
  {store.items.filter(t=>t.id>0&&((t.type==='task'&&!t.completed)||t.id===link)).map(t=><option key={t.id} value={t.id}>{t.content}</option>)}</select></label>
  <input aria-label="地点" placeholder="地点" maxLength={160} value={place} onChange={a=>setPlace(a.target.value)}/>
  <textarea aria-label="备注" placeholder="备注" maxLength={2000} value={notes} onChange={a=>setNotes(a.target.value)}/>
- {e&&<button type="button" disabled={busy||e.content!==title||e.todoId!==(link||null)||dayOf(e.startAt)!==start} onClick={()=>void prioritize()}>加入开始当天的三件事</button>}
+ {owner&&<EventPhotos owner={owner} photos={photos} busy={busy} add={addPhotos} remove={id=>{setPhotos(photos.filter(p=>p.id!==id));setError('')}}/>}
+ {e&&<button type="button" disabled={busy||changed} onClick={()=>void prioritize()}>加入开始当天的三件事</button>}
  {e&&<button type="button" className="life-task-overdue" disabled={busy} onClick={()=>void save(true)}>删除日程</button>}
  </>}
  {error&&<p role="alert">{error}</p>}

@@ -340,6 +340,7 @@ export const lifeEvents=sqliteTable('life_events',{
  id:text('id').notNull(),revision:text('revision').notNull(),content:text('content').notNull(),
  category:text('category').notNull(),startAt:integer('start_at').notNull(),endAt:integer('end_at').notNull(),
  allDay:integer('all_day').notNull(),location:text('location').notNull(),notes:text('notes').notNull(),
+ imageIds:text('image_ids',{mode:'json'}).$type<string[]>().notNull().default([]),
  todoId:integer('todo_id').references(()=>lifeTodos.id,{onDelete:'set null'}),
  deleted:integer('deleted').notNull().default(0)
 },t=>({pk:primaryKey({columns:[t.ownerId,t.id]})}));

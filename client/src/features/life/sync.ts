@@ -14,6 +14,12 @@ export async function sendQueuedMutation(item: { ownerId?:number; entity: string
   };
   if(item.entity==='event'){
     const change=item.payload as import('../../../../server/src/utils/life-events').EventChange;
+    if(!change.remove&&change.imageIds?.length){
+      const token=getCookie('token');
+      if(!account||!token)throw Error('请重新登录后同步附件');
+      const {uploadImageIds}=await import('../../page/note-media');
+      await uploadImageIds(account,token,change.imageIds);
+    }
     const result=await sendApi<{revision:string}>('/life/events',{method:'POST',body:JSON.stringify(change)});
     if(!account||result?.revision!==change.revision)return false;
     await patchEventMonths(account,change);

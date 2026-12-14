@@ -87,10 +87,8 @@ export class CacheImpl {
     async getOrSet<T>(key: string, value: () => Promise<T>) {
         const cached = await this.get(key)
         if (cached !== undefined) {
-            console.log('Cache hit', key);
             return cached as T;
         }
-        console.log('Cache miss', key);
         const newValue = await value();
         await this.set(key, newValue);
         return newValue;
@@ -126,9 +124,7 @@ export class CacheImpl {
 
     async deletePrefix(prefix: string) {
         for (let key of this.cache.keys()) {
-            console.log('Cache key', key);
             if (key.startsWith(prefix)) {
-                console.log('Cache delete', key);
                 await this.delete(key, false);
             }
         }
