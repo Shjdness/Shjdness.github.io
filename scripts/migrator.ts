@@ -129,10 +129,10 @@ try {
     console.log("migration_version:", migrationVersion, "Migration SQL List: ", sqlFiles)
     if (sqlFiles.some(name => parseInt(name.split('-')[0]) >= 20)) {
         // Keep a restore point before current and future private-data migrations.
-        // The bookmark is printed in the private deployment log for rollback.
+        // Never print restore metadata in the workflow log.
         const backup = await $`bunx wrangler d1 time-travel info ${DB_NAME}`.quiet().text()
         if (!backup.includes('bookmark')) throw new Error('D1 restore bookmark was not created; migration stopped.')
-        console.log(`D1 pre-migration restore point:\n${backup}`)
+        console.log('D1 pre-migration restore point confirmed.');
     }
     if (sqlFiles.some(name => name.startsWith('0021-'))) {
         const auditSql = `SELECT
@@ -190,10 +190,20 @@ try {
         return JSON.stringify(rows);
     };
     for (const file of sqlFiles) {
+        if(file.startsWith('0045-')){
+            const check="SELECT count(*) AS missing FROM users WHERE id=1 AND (permission IS NOT 1 OR openid IS NOT '121328491')";
+            const audit=await $`bunx wrangler d1 execute ${DB_NAME} --remote --command ${check} --json`.quiet().text();
+            if(JSON.parse(audit)[0]?.results?.[0]?.missing!==0)throw Error('Diary owner mismatch. Migration stopped.');
+        }
         const beforeNotes = file.startsWith('0026-') ? await noteSnapshot() : null;
         const beforeTodos = file.startsWith('0024-') ? await todoSnapshot() : null;
         const beforeRss = file.startsWith('0025-') ? await rssSnapshot() : null;
         await $`bunx wrangler d1 execute ${DB_NAME} --remote --file ./server/sql/${file} -y`
+        if(file.startsWith('0045-')){
+            const check="SELECT count(*) AS missing FROM feeds f LEFT JOIN diary_title_history_45 h ON h.feed_id=f.id AND h.owner_id=f.uid WHERE f.uid=1 AND f.kind='diary' AND (h.feed_id IS NULL OR f.title IS NOT h.new_title)";
+            const audit=await $`bunx wrangler d1 execute ${DB_NAME} --remote --command ${check} --json`.quiet().text();
+            if(JSON.parse(audit)[0]?.results?.[0]?.missing!==0)throw Error('Diary normalization check failed.');
+        }
         if (beforeNotes !== null) {
             if (beforeNotes !== await noteSnapshot()) throw Error('Note contents changed during migration; deployment stopped.');
             console.log(`Note preservation audit passed: ${JSON.parse(beforeNotes).length} original notes retained.`);

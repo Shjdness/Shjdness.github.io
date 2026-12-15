@@ -1,3 +1,4 @@
+import {diaryTitle,retitleDiary} from '../../../server/src/utils/diary-title';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { getCookie } from 'typescript-cookie';
 import { Link, useLocation, useSearch } from 'wouter';
@@ -320,6 +321,7 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
             if (cached?.value) { localRef.current=cached.value;setLocal(cached.value);setEditing(true);setStatus('有本机未同步内容。'); }
             else if (id==='new') {
                 const form=initialForm(defaultKind,defaultDraft);
+                if(defaultKind==='diary')form.title=diaryTitle(form.day);
                 if(group)form.tags.push(collectionPrefix+group);
                 if(group===planCollection) {
                     const window=icTemplate?{period:'month' as const,start:'2026-12-08',end:'2026-12-31'}:currentWindow(period??'month',form.day);
@@ -369,6 +371,7 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
         if (!local) return;
         const form = noteWriteFields({...local.form,tags:local.tagsInput.split(/[，,\n]/).map(tag=>tag.trim()).filter(Boolean)});
         if(!isArticle(form.kind))form.draft=false;
+        if(form.kind==='diary'&&!form.title.trim())form.title=diaryTitle(form.day);
         if (!form.content.trim()) {setStatus('请输入正文。');return;}
         if(noteImageIds(form.content).length>maxNoteImages){setStatus(`每篇最多 ${maxNoteImages} 张图片库图片。`);return;}
         if (form.tags.includes(collectionPrefix+planCollection)) {
@@ -611,10 +614,10 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
                 </div>
                 {settingsOpen&&<section className="notes-editor-settings" id="note-editor-settings" aria-label="编辑设置">
                     <div className="notes-editor-meta">
-                        {!isPlan&&<label>类型<select value={local.form.kind} onChange={e=>change({...local,form:{...local.form,kind:e.target.value as Kind}})}>
+                        {!isPlan&&<label>类型<select value={local.form.kind} onChange={e=>change({...local,form:retitleDiary(local.form,{kind:e.target.value as Kind})})}>
                             {isArticle(local.form.kind)?<><option value="article">文章</option><option value="essay">随笔</option></>:<><option value="diary">日记</option><option value="memo">备忘录</option></>}
                         </select></label>}
-                        {!isPlan&&(!cloud||cloud.draft||!isArticle(cloud.kind))&&<label>日期<input type="date" value={local.form.day} onChange={e=>change({...local,form:{...local.form,day:e.target.value}})} /></label>}
+                        {!isPlan&&(!cloud||cloud.draft||!isArticle(cloud.kind))&&<label>日期<input type="date" value={local.form.day} onChange={e=>change({...local,form:retitleDiary(local.form,{day:e.target.value})})} /></label>}
                         {(!cloud||cloud.draft||!isArticle(cloud.kind))&&<label><input type="checkbox" checked={local.form.pinned} onChange={e=>change({...local,form:{...local.form,pinned:e.target.checked}})} />置顶</label>}
                     </div>
                     <label>标签（用逗号分隔）<input value={local.tagsInput} maxLength={1320} onChange={e=>change({...local,tagsInput:e.target.value})} /></label>

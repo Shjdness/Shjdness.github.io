@@ -40,7 +40,7 @@ jobs:
           curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 10 --max-time 30 "$API_URL/feed?page=1&limit=1" > /dev/null
           for attempt in $(seq 1 36); do
             workspace="$(curl --fail --silent --max-time 15 "$API_URL/workspace-capabilities" || true)"
-            if echo "$workspace" | grep -Fq '"blogLibrary":1' && echo "$workspace" | grep -Fq '"focusHistory":1'; then break; fi
+            if echo "$workspace" | grep -Fq '"blogLibrary":1' && echo "$workspace" | grep -Fq '"siteAvatar":1' && echo "$workspace" | grep -Fq '"focusHistory":1'; then break; fi
             if [ "$attempt" = 36 ]; then echo 'Blog and Life workspace APIs not ready' >&2; exit 1; fi
             sleep 10
           done

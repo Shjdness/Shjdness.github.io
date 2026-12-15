@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import {ConfigService} from './config';
 import { readFileSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/d1';
 import { unzipSync, strFromU8 } from 'fflate';
@@ -52,7 +53,7 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         const env = { DB:raw, NOTES_BACKUPS:bucket, NOTES_BACKUP_KEY:'a1'.repeat(32), OWNER_GITHUB_ID:'41',S3_ACCESS_HOST:'https://example.invalid',
             JWT_SECRET:'test-only-notes-signing-secret-32-chars',RIN_GITHUB_CLIENT_ID:'fixture',RIN_GITHUB_CLIENT_SECRET:'fixture' } as unknown as Env;
         const db=drizzle(env.DB,{schema});
-        const api=runRequestContext(env,db,()=>({ notes:NotesService(),backups:NotesBackupService(),tags:TagService(),media:MediaService() }));
+        const api=runRequestContext(env,db,()=>({ config:ConfigService(),notes:NotesService(),backups:NotesBackupService(),tags:TagService(),media:MediaService() }));
         const token=(id:number)=>new SignJWT({id}).setProtectedHeader({alg:'HS256'}).setExpirationTime('1h')
             .sign(new TextEncoder().encode(env.JWT_SECRET));
         const [a,b]=await Promise.all([token(1),token(2)]);
@@ -60,7 +61,7 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
             const headers:Record<string,string>={};
             if(auth)headers.Authorization='Bearer '+auth;
             if(body!==undefined)headers['Content-Type']='application/json';
-            const service=path.startsWith('/notes-backups')?api.backups:path.startsWith('/tag/')?api.tags:api.notes;
+            const service=path==='/site-avatar'?api.config:path.startsWith('/notes-backups')?api.backups:path.startsWith('/tag/')?api.tags:api.notes;
             return runRequestContext(env,db,()=>service.handle(new Request('http://localhost'+path,{
                 headers,method:method??(body===undefined?'GET':'POST'),body:body===undefined?undefined:JSON.stringify(body),
             })));
@@ -70,6 +71,14 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
             expect(result.status, await result.clone().text()).toBe(200);
             return await result.json() as T;
         };
+        const avatar='data:image/jpeg;base64,'+btoa('\xff\xd8\xff'+'x'.repeat(20)+'\xff\xd9');
+        expect((await request('/site-avatar',undefined,{image:avatar})).status).toBe(403);
+        expect((await request('/site-avatar',b,{image:avatar})).status).toBe(403);
+        expect((await request('/site-avatar',a,{image:'data:text/plain;base64,SGk='})).status).toBe(400);
+        await json('/site-avatar',a,{image:avatar});
+        expect(await (await request('/site-avatar')).json()).toEqual({image:avatar});
+        await json('/site-avatar',a,{image:null});
+        expect(await json('/site-avatar')).toEqual({image:null});
         expect((await request('/notes/')).status).toBe(403);
         expect((await request('/notes/20',b)).status).toBe(404);
         expect((await json('/notes/10',a)).kind).toBe('article');

@@ -1,3 +1,4 @@
+import {useSiteAvatar} from '../components/site-avatar';
 import { Helmet } from 'react-helmet';
 import { Link } from 'wouter';
 import {useMobileViewport} from '../hooks/useMobileViewport';
@@ -10,7 +11,7 @@ export function HomePage() {
       <Helmet><title>{process.env.NAME}</title></Helmet>
       <AppearanceButton className="home-appearance" />
       <section className="home-landing-card">
-        <img className="home-avatar" src="/avatar.jpg" alt={`${process.env.NAME} 的头像`} />
+        <img className="home-avatar" src={useSiteAvatar()} alt={`${process.env.NAME} 的头像`} />
         <p className="home-kicker">VALLHALLA</p>
         <h1>{process.env.NAME}</h1>
         <p className="home-motto">{process.env.DESCRIPTION}</p>

@@ -1,3 +1,4 @@
+import {AvatarSettings} from './site-avatar';
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
@@ -199,6 +200,7 @@ function AppearanceDialog({ initialArea, brightness, mode, selections, onAdjust,
       <button autoFocus type="button" onClick={close} disabled={busy} className="appearance-close" aria-label="关闭外观设置">×</button>
     </header>
 
+    <AvatarSettings/>
     <section className="appearance-section" aria-label="界面主题">
       <h3>界面主题</h3>
       <div className="appearance-modes">

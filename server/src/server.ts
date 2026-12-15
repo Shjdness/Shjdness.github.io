@@ -78,7 +78,7 @@ export const app = () => new Elysia({ aot: false })
         const schema=await env.DB.prepare("SELECT count(*) AS total FROM sqlite_master WHERE type='table' AND name IN ('note_media','note_media_refs')").first<{total:number}>();
         return {library:schema?.total===2?1:0,storage:Boolean(env.NOTES_BACKUPS)};
     })
-    .get('/workspace-capabilities',()=>({blogLibrary:1,focusHistory:1}))
+    .get('/workspace-capabilities',()=>({blogLibrary:1,siteAvatar:1,focusHistory:1}))
     .get('/life-archive-capabilities',()=>({archive:1,events:1,eventImages:1,calendarSummary:1,readOnly:true,reportBackupV5:true,reportAutomation:false}))
     .get('/reliability/capabilities',()=>({version:2,backgroundBudget:true,conflictAcknowledgement:true,privateServerConfig:true,signedWebsub:true,requestIsolation:true,streamingBodyLimit:true,transactionalBackup:true,idempotentLifeCreates:true,wrappedQuotaErrors:true,guardedSeoSnapshots:true,durableGuestGuard:true,isolatedNotifications:true,atomicPostUpdates:true,atomicPostCreates:true,idempotentPostCreates:true,atomicTagCreation:true,conditionalDraftDelete:true,lifeReportsPreview:true,lifeReportsHistory:true,reportBackupV3:true,reportAIResults:true,reportBackupV4:true,reportSchedule:false,reportOutboundV1:false,reportBrevoV1:false,reportQQSMTPV1:false,lifeCheckinsV1:true,reportBackupV5:true,reportCheckinSnapshotsV1:true,reportSelectedAIV2:true,reportRssCaptureV1:true,dailyPlansV1:true,reportPrivateMailV1:true,reportSelectedAutomationV1:false,reportFixedCaptureV1:false}))
     .get('/', () => `Hi`)

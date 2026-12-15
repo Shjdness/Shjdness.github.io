@@ -1,3 +1,4 @@
+import {useSiteAvatar} from './site-avatar';
 import { useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { removeCookie } from "typescript-cookie";
@@ -20,7 +21,7 @@ export function Header({ children }: { children?: React.ReactNode }) {
                 <div className="site-header-row glass-panel">
                     <div className="site-header-identity">
                         <Link href="/" aria-label={t("home")} className="site-header-home">
-                            <img src={process.env.AVATAR || "/avatar.jpg"} alt="" />
+                            <img src={useSiteAvatar()} alt="" />
                             <span><strong>{process.env.NAME}</strong><small>{process.env.DESCRIPTION}</small></span>
                         </Link>
                         <SpaceSwitch />

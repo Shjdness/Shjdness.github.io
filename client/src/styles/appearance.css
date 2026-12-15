@@ -119,3 +119,8 @@
   .appearance-dialog .appearance-tile-remove { min-height: 2.5rem; }
   .appearance-crop { aspect-ratio: 4 / 5; max-height: 32dvh; }
 }
+
+.avatar-controls{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-top:.5rem}
+.avatar-controls img{width:56px;height:56px;border-radius:16px;object-fit:cover}
+.avatar-controls button{border:1px solid var(--surface-edge);background:var(--surface-input);border-radius:.65rem;min-height:2.5rem;padding:.4rem .7rem;color:inherit}
+.avatar-controls button:disabled{opacity:.6}

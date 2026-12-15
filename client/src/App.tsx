@@ -1,3 +1,4 @@
+import {SiteAvatarProvider} from './components/site-avatar'
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Helmet } from 'react-helmet'
 import { getCookie, removeCookie } from 'typescript-cookie'
@@ -85,10 +86,10 @@ function App() {
   }, [])
   const favicon = useMemo(() => config.get<string>("favicon"), [config])
   return (
+    <ProfileContext.Provider value={profile}><SiteAvatarProvider>
     <AppearanceShell area={location === '/' ? 'home' : 'inner'}
       className={location === '/' ? 'site-shell--home' : location.startsWith('/life') ? 'site-shell--life' : 'site-shell--blog'}>
       <ClientConfigContext.Provider value={config}>
-        <ProfileContext.Provider value={profile}>
           <Fragment key={profile?.id??"anonymous"}>
             <Helmet>
               {favicon &&
@@ -188,9 +189,9 @@ function App() {
             </Switch>
             </Suspense>
           </Fragment>
-        </ProfileContext.Provider>
       </ClientConfigContext.Provider>
     </AppearanceShell>
+    </SiteAvatarProvider></ProfileContext.Provider>
   )
 }
 
