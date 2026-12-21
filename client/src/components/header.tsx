@@ -1,12 +1,10 @@
 import {useSiteAvatar} from './site-avatar';
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { removeCookie } from "typescript-cookie";
 import { Link, useLocation } from "wouter";
 import { useLoginModal } from "../hooks/useLoginModal";
-import { Profile, ProfileContext } from "../state/profile";
-import { IconSmall } from "./icon";
-import { Padding } from "./padding";
+import { ProfileContext } from "../state/profile";
 import { AppearanceButton } from './appearance';
 import { mayAccessLife } from '../features/life/model';
 import '../styles/workspaces.css';
@@ -15,24 +13,56 @@ import '../styles/workspaces.css';
 export function Header({ children }: { children?: React.ReactNode }) {
     const profile = useContext(ProfileContext);
     const { t } = useTranslation();
-    return <>
-        <div className="site-header fixed z-40">
-            <Padding className="mx-4 mt-4">
-                <div className="site-header-row glass-panel">
-                    <div className="site-header-identity">
-                        <Link href="/" aria-label={t("home")} className="site-header-home">
-                            <img src={useSiteAvatar()} alt="" />
-                            <span><strong>{process.env.NAME}</strong><small>{process.env.DESCRIPTION}</small></span>
-                        </Link>
-                        <SpaceSwitch />
-                    </div>
-                    <nav className="site-header-nav" aria-label="页面栏目"><NavBar /></nav>
-                    <div className="site-header-actions"><AppearanceButton /><UserAvatar profile={profile} />{children}</div>
-                </div>
-            </Padding>
-        </div>
-        <div className="site-header-spacer" />
-    </>;
+    const [location] = useLocation();
+    const avatar=useSiteAvatar();
+    const menu=useRef<HTMLDetailsElement>(null);
+    const { LoginModal, setIsOpened } = useLoginModal();
+    const close=()=>{if(menu.current)menu.current.open=false;};
+    useEffect(()=>{
+        const outside=(event:PointerEvent)=>{if(!menu.current?.contains(event.target as Node))close();};
+        const escape=(event:KeyboardEvent)=>{
+            if(event.key==='Escape'&&menu.current?.open){close();menu.current.querySelector('summary')?.focus();}
+        };
+        document.addEventListener('pointerdown',outside);
+        document.addEventListener('keydown',escape);
+        return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
+    },[]);
+    useEffect(close,[location]);
+    return <header className="stellar-header">
+        <Link href="/" className="stellar-brand" aria-label={t("home")}>
+            <img src="/orbital-hammer.svg" alt="" width="48" height="48" />
+            <span>{process.env.NAME}</span>
+        </Link>
+        <nav aria-label="页面栏目">
+            <NavItem href="/life/todos" title="待办" selected={location==='/life/todos'}/>
+            <NavItem href="/blog/articles" title="文章" selected={location.startsWith('/blog/')&&!location.startsWith('/blog/notes')}/>
+            <NavItem href="/life/habits" title="习惯" selected={location==='/life/habits'}/>
+        </nav>
+        <details ref={menu} className="stellar-menu" onBlur={e=>{
+            if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))close();
+        }}>
+            <summary aria-label="更多栏目与账号" title="更多栏目与账号"><i className="ri-more-line" aria-hidden="true"/></summary>
+            <div>
+                <Link href="/" onClick={close}><img src={avatar} width="32" height="32" alt="网站头像"/>{process.env.NAME}</Link>
+                {profile?.canWrite&&<Link href="/blog/notes" onClick={close}>笔记</Link>}
+                <Link href="/life/calendar" onClick={close}>日历</Link>
+                <Link href="/life/rss" onClick={close}>RSS</Link>
+                {mayAccessLife(profile?.role)&&<>
+                    <Link href="/life/plans" onClick={close}>周期计划</Link>
+                    <Link href="/life/data" onClick={close}>数据与备份</Link>
+                </>}
+                <AppearanceButton label="外观与背景" />
+                {profile ? <>
+                    <LocalClock />
+                    <button type="button" onClick={()=>{removeCookie('token');localStorage.removeItem('shjdshy-life-profile');window.location.reload();}}>
+                        {profile.avatar&&<img width="24" height="24" src={profile.avatar} alt=""/>}退出登录
+                    </button>
+                </> : <button type="button" onClick={()=>{close();setIsOpened(true)}}>{t('github_login')}</button>}
+            </div>
+        </details>
+        {children}
+        <LoginModal />
+    </header>;
 }
 
 function NavItem({ title, selected, href, when = true, mobile = true }: { title: string; selected: boolean; href: string; when?: boolean; mobile?: boolean }) {
@@ -42,6 +72,7 @@ function NavItem({ title, selected, href, when = true, mobile = true }: { title:
 export function SpaceSwitch({ onClick }: { onClick?: () => void }) {
     const [location] = useLocation();
     return <nav className="space-switch" aria-label="网站空间">
+        <Link href="/" aria-label="首页"><img className="rss-emblem" width="24" height="24" src="/orbital-hammer.svg" alt=""/></Link>
         <Link href="/blog/articles" aria-current={location.startsWith('/blog') ? 'page' : undefined} onClick={onClick}>Blog</Link>
         <Link href="/life/todos" aria-current={location.startsWith('/life') ? 'page' : undefined} onClick={onClick}>Life</Link>
     </nav>;
@@ -88,40 +119,4 @@ function LocalClock() {
     const date = now.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
     const time = now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
     return <time className="header-clock" dateTime={now.toISOString()}><span className="header-date">{date}</span><span className="header-time">{time}</span></time>;
-}
-
-
-function UserAvatar({ className, profile, onClose }: { className?: string, profile?: Profile, onClose?: () => void }) {
-    const { t } = useTranslation()
-    const { LoginModal, setIsOpened } = useLoginModal(onClose)
-    const label = t('github_login')
-
-    return (<div className={className + " flex flex-row items-center gap-2"}>
-        {profile && <LocalClock />}
-        {profile && mayAccessLife(profile.role) ? <details className="site-account-menu" onBlur={event=>{
-            if(!event.currentTarget.contains(event.relatedTarget))event.currentTarget.open=false;
-        }}>
-            <summary aria-label="账号菜单">{profile.avatar?<img src={profile.avatar} alt="" />:<i className="ri-user-line" aria-hidden="true" />}</summary>
-            <div><Link href="/life/data" onClick={event=>event.currentTarget.closest('details')?.removeAttribute('open')}>数据与备份</Link>
-            <button type="button" onClick={()=>{removeCookie('token');localStorage.removeItem('shjdshy-life-profile');window.location.reload();}}>退出登录</button></div>
-        </details> : profile?.avatar ? <>
-            <div className="w-8 relative">
-                <img src={profile.avatar} alt="Avatar" className="w-8 h-8 rounded-full border" />
-                <div className="z-50 absolute left-0 top-0 w-10 h-8 opacity-0 hover:opacity-100 duration-300">
-                    <IconSmall label={t('logout')} name="ri-logout-circle-line" onClick={() => {
-                        removeCookie("token")
-                        localStorage.removeItem('shjdshy-life-profile')
-                        window.location.reload()
-                    }} hover={false} />
-                </div>
-            </div>
-        </> : <>
-            <button onClick={() => setIsOpened(true)} title={label} aria-label={label}
-                className="flex rounded-full border dark:border-neutral-600 px-2 bg-w aspect-[1] items-center justify-center t-primary bg-button">
-                <i className="ri-user-received-line"></i>
-            </button>
-        </>}
-        <LoginModal />
-    </div>
-    )
 }

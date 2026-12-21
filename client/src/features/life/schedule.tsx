@@ -102,8 +102,8 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
  const [all,setAll]=useState(!!e?.allDay);
  const [start,setStart]=useState(e?dayOf(e.startAt):date);
  const [end,setEnd]=useState(e?dayOf(e.endAt-(e.allDay?1:0)):date);
- const [from,setFrom]=useState(e&&!e.allDay?timeOf(e.startAt):'09:00');
- const [to,setTo]=useState(e&&!e.allDay?timeOf(e.endAt):'10:00');
+ const [from,setFrom]=useState(e&&!e.allDay?timeOf(e.startAt):'');
+ const [to,setTo]=useState(e&&!e.allDay?timeOf(e.endAt):'');
  const [link,setLink]=useState(e?.todoId??todo?.id??0);
  const [notes,setNotes]=useState(e?.notes??''),[place,setPlace]=useState(e?.location??'');
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -183,7 +183,7 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
  }} onSubmit={ev=>{ev.preventDefault();void save(false)}}>
  <header><button type="button" disabled={busy} onClick={close}>取消</button><strong>{e?'编辑日程':'新建'+(mode==='event'?'日程':'待办')}</strong><button className="schedule-primary" disabled={busy||!title.trim()}>保存</button></header>
  {!e&&!todo&&<div className="schedule-tabs">{(['event','task'] as const).map(m=><button key={m} type="button" aria-pressed={mode===m} disabled={busy} onClick={()=>{if(m!==mode&&photos.length)return setError("请先保存日程或移除附件，再切换到待办。");setError("");setMode(m)}}>{m==='event'?'日程':'待办'}</button>)}</div>}
- <input aria-label="事项名称" placeholder="事项名称" autoFocus required maxLength={240} value={title} onChange={a=>setTitle(a.target.value)}/>
+ <label className="event-field">事项名称<input aria-label="事项名称" autoFocus required maxLength={240} value={title} onChange={a=>setTitle(a.target.value)}/></label>
  {mode==='task'?<label>截止日期<input {...dates} required={false} value={due} onChange={a=>setDue(a.target.value)}/></label>:<>
  <div className="schedule-tabs">{categories.map(c=><button key={c} type="button" aria-pressed={c===category} onClick={()=>categorySet(c)}><i data-kind={c}/>{c}</button>)}</div>
  <label>全天<input type="checkbox" checked={all} onChange={a=>setAll(a.target.checked)}/></label>
@@ -204,8 +204,8 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
  <label>关联待办<select value={link} onChange={a=>{const id=Number(a.target.value);setLink(id);if(!title)setTitle(store.items.find(t=>t.id===id)?.content.slice(0,240)??'')}}>
  <option value={0}>不关联</option>{!!link&&!store.items.some(t=>t.id===link)&&<option value={link}>原关联待办</option>}
  {store.items.filter(t=>t.id>0&&((t.type==='task'&&!t.completed)||t.id===link)).map(t=><option key={t.id} value={t.id}>{t.content}</option>)}</select></label>
- <input aria-label="地点" placeholder="地点" maxLength={160} value={place} onChange={a=>setPlace(a.target.value)}/>
- <textarea aria-label="备注" placeholder="备注" maxLength={2000} value={notes} onChange={a=>setNotes(a.target.value)}/>
+ <label className="event-field">地点<input aria-label="地点" maxLength={160} value={place} onChange={a=>setPlace(a.target.value)}/></label>
+ <label className="event-field">备注<textarea aria-label="备注" maxLength={2000} value={notes} onChange={a=>setNotes(a.target.value)}/></label>
  {owner&&<EventPhotos owner={owner} photos={photos} busy={busy} add={addPhotos} remove={id=>{setPhotos(photos.filter(p=>p.id!==id));setError('')}}/>}
  {e&&<button type="button" disabled={busy||changed} onClick={()=>void prioritize()}>加入开始当天的三件事</button>}
  {e&&<button type="button" className="life-task-overdue" disabled={busy} onClick={()=>void save(true)}>{repeating?'删除整组日程':'删除日程'}</button>}

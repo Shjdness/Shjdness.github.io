@@ -1,21 +1,7 @@
 .life-nav { display:flex; flex-wrap:wrap; gap:.3rem; margin-bottom:2rem; padding:.35rem; border:1px solid rgb(148 163 184 / .18); border-radius:999px; background:rgb(255 255 255 / .12); }
 .life-nav a { flex:1; min-width:max-content; padding:.55rem .8rem; border-radius:999px; text-align:center; color:#64748b; font-size:.82rem; font-weight:700; }
 .life-nav a.active { background:rgb(225 29 98 / .13); color:#e11d62; }
-.habit-week-tools,.year-tools { display:flex; align-items:center; justify-content:space-between; gap:.7rem; margin-top:1.5rem; }
-.habit-week-tools button,.year-tools button,.calendar-tools a { padding:.55rem .75rem; border-radius:.8rem; background:rgb(148 163 184 / .13); font-size:.78rem; }.habit-week-tools strong{font-size:.78rem;color:#64748b}
-.habit-week { min-width:38rem; margin-top:1rem; overflow:hidden; border:1px solid rgb(148 163 184 / .16); border-radius:1rem; }.life-section{overflow-x:auto}
-.habit-week-head,.habit-week-row { display:grid; grid-template-columns:minmax(10rem,2fr) repeat(7,minmax(2.7rem,1fr)); align-items:center; gap:.25rem; padding:.65rem; }.habit-week-head{background:rgb(148 163 184 / .1)}.habit-week-row+.habit-week-row{border-top:1px solid rgb(148 163 184 / .12)}
-.habit-week-head>span:not(:first-child){text-align:center}.habit-week-head b,.habit-week-head small,.habit-week-row>span strong,.habit-week-row>span small{display:block}.habit-week-head small,.habit-week-row>span small{color:#64748b;font-size:.68rem}
-.habit-week-head button { padding:.3rem; border-radius:.65rem; text-align:center; }
-.habit-week-head button.selected { background:rgb(225 29 98 / .12); color:#e11d62; }
-.habit-week-row>span { position:relative; padding-right:2rem; }
-.habit-edit-button { position:absolute; top:50%; right:.1rem; width:1.7rem!important; height:1.7rem!important; transform:translateY(-50%); border:0!important; color:#64748b; }
-.habit-week-row button { width:2.15rem; height:2.15rem; margin:auto; border:1px solid rgb(148 163 184 / .28); border-radius:50%; background:rgb(255 255 255 / .13); }.habit-week-row button.done{border-color:#22c55e;background:#22c55e;color:#fff}
-.daily-note { display:grid; gap:.75rem; margin-top:1rem; padding:1rem; border:1px solid rgb(148 163 184 / .18); border-radius:1rem; background:rgb(255 255 255 / .1); }
-.daily-note>div { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
-.daily-note small { color:#e11d62; font-weight:800; letter-spacing:.14em; }
-.daily-note textarea { min-height:7rem; resize:vertical; padding:.85rem; border:1px solid rgb(148 163 184 / .2); border-radius:.8rem; background:rgb(255 255 255 / .12); color:inherit; line-height:1.65; }
-.daily-note>button { justify-self:end; padding:.62rem .9rem; border-radius:.75rem; background:#e11d62; color:#fff; font-weight:700; }
+.year-tools,.calendar-tools{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
 .habit-editor-actions { display:grid; grid-template-columns:auto 1fr auto auto; align-items:center; gap:.55rem; margin-top:1rem; }
 .habit-editor-actions button { padding:.65rem .9rem; border-radius:.75rem; background:rgb(148 163 184 / .14); }
 .habit-editor-actions button:last-child { background:#e11d62; color:#fff; }
@@ -125,7 +111,7 @@
   align-items: center;
   gap: 0.35rem;
   margin-bottom: 1.25rem;
-  color: #e11d62;
+  color: var(--accent);
   font-size: 0.88rem;
   font-weight: 700;
 }
@@ -192,7 +178,7 @@
 .todo-remove { color:#94a3b8; }
 .todo-focus { padding:.35rem .65rem; border:1px solid rgb(225 29 98 / .35); border-radius:.7rem; color:#e11d62; font-size:.75rem; font-weight:700; }
 .todo-focus:disabled { opacity:.45; cursor:not-allowed; }
-.life-backup-row { margin-top:1rem; color:#64748b; font-size:.78rem; }
+.life-backup-row { margin-block:1.3rem; color:var(--ink-muted); font-size:1rem; }
 .life-backup-row summary { width:max-content; cursor:pointer; }
 .life-backup-controls { display:flex; flex-wrap:wrap; align-items:end; gap:.55rem .8rem; margin-top:.8rem; }
 .life-backup-controls label { display:grid; gap:.25rem; }
@@ -239,8 +225,6 @@
 .life-sync-status.pending{color:#d97706}.life-sync-status.syncing{color:#2563eb}.life-sync-status.failed{color:#e11d48}.life-sync-status.offline{color:#c2410c}.life-sync-status .spin{display:inline-block;animation:sync-spin 1s linear infinite}@keyframes sync-spin{to{transform:rotate(360deg)}}
 .calendar-note { margin-top:.7rem!important; padding:.7rem .8rem; border-left:3px solid #e11d62; border-radius:.45rem; background:rgb(225 29 98 / .07); color:inherit!important; white-space:pre-wrap; }
 .header-clock { font-size:1.02rem; color:#4b5563; }
-.site-shell { color:#252a33; }.site-shell .t-secondary,.site-shell .text-neutral-500{color:#5f6670!important}
-[data-color-mode="dark"] .site-shell { color:#d9e1ec; }[data-color-mode="dark"] .site-shell .t-secondary,[data-color-mode="dark"] .site-shell .text-neutral-500,[data-color-mode="dark"] .site-shell .dark\:text-neutral-500{color:#aeb9c9!important}
 .habit-modal>section>.habit-editor-actions{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center}
 @media (max-width:640px){.header-clock{display:none}}
 

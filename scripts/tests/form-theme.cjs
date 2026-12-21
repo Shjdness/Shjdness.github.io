@@ -78,6 +78,7 @@ const output = fs.mkdtempSync(path.join(os.tmpdir(), 'site-form-theme-'));
     await page.screenshot({ path: path.join(output, 'forms-dark.png'), fullPage: true });
     const appearance = 'button[aria-label="外观与背景"]';
     const selectTheme = async label => {
+      if (!await page.$('.stellar-menu[open]')) await page.click('.stellar-menu summary');
       await page.click(appearance);
       await page.waitForSelector('.appearance-dialog[open]');
       const button = await page.waitForFunction(text => Array.from(document.querySelectorAll('.appearance-modes button')).find(el => el.textContent === text), {}, label);

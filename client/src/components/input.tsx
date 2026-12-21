@@ -1,10 +1,10 @@
 
-export function Input({ autofocus, value, setValue, className, placeholder, onSubmit, type = 'text' }:
-    { autofocus?: boolean, value: string, className?: string, placeholder: string, id?: number, setValue: (v: string) => void, onSubmit?: () => void, type?: React.HTMLInputTypeAttribute }) {
+export function Input({ autofocus, value, setValue, className, label, onSubmit, type = 'text' }:
+    { autofocus?: boolean, value: string, className?: string, label: string, id?: number, setValue: (v: string) => void, onSubmit?: () => void, type?: React.HTMLInputTypeAttribute }) {
     return (<input
         type={type}
         autoFocus={autofocus}
-        placeholder={placeholder}
+        aria-label={label}
         value={value}
         onKeyDown={(event) => {
             if (event.key === 'Enter' && onSubmit) {
@@ -17,10 +17,10 @@ export function Input({ autofocus, value, setValue, className, placeholder, onSu
         className={'bg-secondary w-full py-2 px-4 rounded-xl t-primary ' + (className || '')} />
     )
 }
-export function Checkbox({ value, setValue, className, placeholder }:
-    { value: boolean, className?: string, placeholder: string, id: string, setValue: React.Dispatch<React.SetStateAction<boolean>> }) {
+export function Checkbox({ value, setValue, className, label }:
+    { value: boolean, className?: string, label: string, id: string, setValue: React.Dispatch<React.SetStateAction<boolean>> }) {
     return (<input type='checkbox'
-        placeholder={placeholder}
+        aria-label={label}
         checked={value}
         onChange={(event) => {
             setValue(event.target.checked)

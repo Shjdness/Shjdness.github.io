@@ -118,7 +118,7 @@ function AddTodo({store,category,onAdd}:{store:TodoStore;category:TodoType;onAdd
   const label={task:'新增待办',learn:'新增构想',daily:'新增每日执行',success:'记录已完成事项'}[category];
   return <form className="todo-compose todo-compact-compose" onSubmit={event=>{
     event.preventDefault();if(value.trim()){store.add(value,category);setValue('');onAdd();}
-  }}><input aria-label={label} value={value} maxLength={500} placeholder={label} onChange={event=>setValue(event.target.value)} />
+  }}><label>{label}<input aria-label={label} value={value} maxLength={500} onChange={event=>setValue(event.target.value)} /></label>
     <button disabled={!value.trim()}>添加</button></form>;
 }
 
@@ -191,7 +191,7 @@ export function TodoView() {
         {!task&&<div className="life-task-filters">
           {([['task','全部待办'],['today','今天'],['upcoming','未来 7 天'],['free','未设截止'],['success','已完成']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={view===value} onClick={()=>choose(value)}>{label}</button>)}
           <select aria-label="其他清单" value={view==='learn'||view==='daily'?view:''} onChange={event=>choose((event.target.value||'task') as typeof view)}><option value="">更多</option><option value="learn">构想</option><option value="daily">每日执行</option></select>
-          <input type="search" value={query} onChange={event=>{setQuery(event.target.value);setLimit(6)}} placeholder="搜索当前清单" aria-label="搜索当前清单" />
+          <label>搜索<input type="search" value={query} onChange={event=>{setQuery(event.target.value);setLimit(6)}} aria-label="搜索当前清单" /></label>
         </div>}
         {groups.map(([label,items])=>items.length>0&&<div className="life-task-group" key={label??'list'}>{label&&<h3 className={label==='已逾期'?'life-task-overdue':undefined}>{label} <small>{items.length}</small></h3>}{items.slice(0,limit).map(item=><TodoEntry key={item.id} item={item} store={store} open={open}/>)}{items.length>limit&&<button className="schedule-add" onClick={()=>setLimit(limit+10)}>查看更多（剩余 {items.length-limit}）</button>}</div>)}
         {empty&&<p className="life-empty-line">{store.loading?'正在读取…':store.readFailed?'当前没有可显示的本机待办。':task?'未找到这条待办。':query?'暂无匹配待办。':view==='today'?'今天没有未安排的到期事项。':view==='upcoming'?'未来 7 天没有到期事项。':'这个清单还没有记录。'}</p>}

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet';
 import { Link, Redirect, useLocation, useSearch } from 'wouter';
+import { StellarIntro } from '../components/stellar';
 import { FeedCard } from '../components/feed_card';
 import { client } from '../main';
 import { siteName } from '../utils/constants';
@@ -38,10 +39,10 @@ function ArticleLibrary({search}:{search:string}) {
             <meta property="og:image" content={process.env.AVATAR} />
             <meta property="og:url" content={document.URL} />
         </Helmet>
+        <StellarIntro title="文章" subtitle="随笔与记录" />
         <header className="workspace-toolbar">
-            <h1>文章</h1>
             <form className="workspace-search" onSubmit={event=>{event.preventDefault();navigate(articleLink(query,{q:typed.trim(),page:undefined}));}}>
-                <input aria-label="搜索文章" placeholder="标题、摘要、标签" maxLength={100} value={typed} onChange={event=>setTyped(event.target.value)} />
+                <input aria-label="搜索文章" maxLength={100} value={typed} onChange={event=>setTyped(event.target.value)} />
                 <button type="submit">搜索</button>
             </form>
         </header>
@@ -86,7 +87,7 @@ function ArticleList({search}:{search:string}) {
     const ordinary=result?.data.filter(article=>article.top!==1)??[];
     const render=(entries:Entry[])=>entries.map(({id,...entry})=>
         <FeedCard key={id} id={String(id)} {...entry} onTag={name=>navigate(articleLink(query,{tag:name,page:undefined}))}/>);
-    return <section className="article-library-content" aria-label="文章列表">
+    return <section className="article-library-content" data-pinned={pinned.length>0&&ordinary.length>0} aria-label="文章列表">
         {failed?<p role="alert">文章暂时无法读取。 <button type="button" onClick={()=>retry(value=>value+1)}>重试</button></p>
             :!result?<p role="status">正在读取文章…</p>:result.size===0?<p>没有符合条件的文章。</p>:
                 <><p className="workspace-muted">{result.size} 篇文章</p>

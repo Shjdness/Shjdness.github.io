@@ -30,7 +30,7 @@ function Agenda({selected,todos,now,open}:{selected:string;todos:LifeTodo[];now:
  const month=selected.slice(0,7);
  return <>
  <div className="schedule-tools"><select aria-label="日程分类" value={category} onChange={e=>filter(e.target.value)}><option value="">全部分类</option>{categories.map(c=><option key={c}>{c}</option>)}</select>
- <input type="search" placeholder="搜索已加载日程" value={query} onChange={e=>search(e.target.value)}/>
+ <label>搜索<input type="search" aria-label="搜索已加载日程" value={query} onChange={e=>search(e.target.value)}/></label>
  <label>从 <input aria-label="起始日期" type="date" min="2000-01-01" max="2100-12-31" value={selected} onChange={e=>{if(e.target.validity.valid&&isoDayParam(e.target.value))openDate(e.target.value)}}/></label></div>
  {Array.from({length:count},(_,i)=>shift(month,i)).filter(m=>m<='2100-12').map(m=><ListMonth key={m} month={m} from={selected} query={query} category={category} todos={todos} now={now} open={open}/>)}
  {shift(month,count)<='2100-12'&&<button className="schedule-add" onClick={()=>setCount(c=>c+1)}>加载 {shift(month,count)} 日程 ↓</button>}

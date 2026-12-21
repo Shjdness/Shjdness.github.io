@@ -1,6 +1,7 @@
 export const WALLPAPERS = [
+  { id: 'stellar', name: '深空跃迁', src: '/deep-space.svg', thumbnail: '/deep-space.svg' },
   { id: 'garden', name: '首页背景', src: '/background-garden.png', thumbnail: '/wallpaper-garden-thumb.jpg' },
-  { id: 'interior', name: '当前内页背景', src: '/background-inner-20261022.jpg', thumbnail: '/wallpaper-interior-thumb.jpg' },
+  { id: 'interior', name: '蓝调背景', src: '/background-inner-20261022.jpg', thumbnail: '/wallpaper-interior-thumb.jpg' },
   { id: 'previous', name: '旧内页背景', src: '/background-inner.jpg', thumbnail: '/wallpaper-previous-thumb.jpg' },
 ] as const;
 
@@ -14,8 +15,8 @@ export type ImportedWallpaper = { id: string; name: string; thumbnail: Blob; ima
 
 export const CENTER: Position = { x: 50, y: 50 };
 export const DEFAULT_WALLPAPERS = {
-  home: { id: 'garden', x: 50, y: 0 },
-  inner: { id: 'interior', ...CENTER },
+  home: { id: 'stellar', ...CENTER },
+  inner: { id: 'stellar', ...CENTER },
 } satisfies Record<WallpaperArea, WallpaperChoice>;
 
 const MAX_ITEMS = 20;

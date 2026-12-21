@@ -379,7 +379,6 @@ function CommentInput({
       {profile ? (<>
         <textarea
           id="comment"
-          placeholder={t("comment.placeholder.title")}
           className="bg-w w-full h-24 rounded-lg"
           value={content}
           onChange={(e) => setContent(e.target.value)}

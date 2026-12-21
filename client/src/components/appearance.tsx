@@ -10,7 +10,7 @@ import { readThemeMode, setThemeMode, useColorMode } from '../utils/darkModeUtil
 import type { ThemeMode } from '../utils/darkModeUtils';
 
 const BRIGHTNESS_KEY = 'rin-wallpaper-brightness';
-const DEFAULT_BRIGHTNESS = { light: 94, dark: 64 };
+const DEFAULT_BRIGHTNESS = { light: 100, dark: 100 };
 const MIN_BRIGHTNESS = 35;
 const MAX_BRIGHTNESS = 120;
 const APPEARANCE_MODES: ReadonlyArray<[ThemeMode, string, string]> = [
@@ -42,13 +42,13 @@ function useObjectUrl(blob?: Blob) {
   return value?.blob === blob ? value?.src : undefined;
 }
 
-export function AppearanceButton({ className = '' }: { className?: string }) {
+export function AppearanceButton({ className = '', label }: { className?: string; label?: string }) {
   const open = useContext(AppearanceContext);
   return <button type="button" className={`appearance-trigger ${className}`} title="外观与背景" aria-label="外观与背景" aria-haspopup="dialog"
     onClick={event => open(event.currentTarget)}>
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="15.5" cy="9" r="1.5" /><path d="m4 17 5-5 4 4 2-2 5 4" />
-    </svg>
+    </svg>{label}
   </button>;
 }
 
@@ -93,7 +93,7 @@ export function AppearanceShell({ area, className, children }: { area: Wallpaper
     return () => { active = false; };
   }, [previewUrl]);
 
-  const src = builtin?.src ?? (previewUrl === decodedUrl ? previewUrl : undefined);
+  const src = builtin?.id === 'stellar' ? undefined : builtin?.src ?? (previewUrl === decodedUrl ? previewUrl : undefined);
   const style = {
     '--wallpaper-brightness': brightness[mode] / 100,
     ...(src ? { '--wallpaper-image': `url("${src}")`, '--wallpaper-position': `${selection.x}% ${selection.y}%` } : {}),
@@ -111,7 +111,7 @@ export function AppearanceShell({ area, className, children }: { area: Wallpaper
   }
 
   return <AppearanceContext.Provider value={setOpener}>
-    <div className={`site-shell ${className}`} style={style}>{children}</div>
+    <div className={`site-shell ${className}`} data-background={src ? "picture" : "stellar"} style={style}>{children}</div>
     {opener && <AppearanceDialog initialArea={area} brightness={brightness[mode]} mode={mode} onAdjust={adjust}
       selections={selections} onSelections={updateSelections} onClose={() => {
         setOpener(null);
@@ -169,7 +169,7 @@ function AppearanceDialog({ initialArea, brightness, mode, selections, onAdjust,
 
   function selectBuiltin(item: typeof WALLPAPERS[number]) {
     const current = selections[initialArea] ?? DEFAULT_WALLPAPERS[initialArea];
-    const position = current.id === item.id ? current : item.id === 'garden' ? DEFAULT_WALLPAPERS.home : CENTER;
+    const position = current.id === item.id ? current : item.id === 'garden' ? {x:50,y:0} : CENTER;
     setDraft({ ...position, id: item.id, name: item.name, src: item.src });
     setError('');
     setMessage('');

@@ -188,7 +188,7 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
                 if (event.currentTarget.getClientRects().length) scroll.current=event.currentTarget.scrollTop;
             }} aria-label="笔记列表">
                 <form onSubmit={e=>{e.preventDefault();setSearch(terms.trim());}}>
-                    <input aria-label="搜索笔记" placeholder="搜索标题、正文、标签" maxLength={120} value={terms} onChange={e=>{setTerms(e.target.value);if(!e.target.value)setSearch('');}} />
+                    <input aria-label="搜索笔记" maxLength={120} value={terms} onChange={e=>{setTerms(e.target.value);if(!e.target.value)setSearch('');}} />
                     <button type="submit">搜索</button>
                 </form>
                 {!isPlans&&<div className="notes-list-filters"><label>年月 <input type="month" aria-label="筛选年月" value={month} onChange={event=>changeFilter('month',event.target.value)} /></label>
@@ -314,17 +314,12 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
             if (cached?.value) { localRef.current=cached.value;setLocal(cached.value);setEditing(true);setStatus('有本机未同步内容。'); }
             else if (id==='new') {
                 const form=initialForm(defaultKind,defaultDraft);
-                if(defaultKind==='diary')form.title=diaryTitle(form.day);
                 if(group)form.tags.push(collectionPrefix+group);
                 if(group===planCollection) {
-                    const window=icTemplate?{period:'month' as const,start:'2026-12-08',end:'2026-12-31'}:currentWindow(period??'month',form.day);
-                    form.summary=JSON.stringify(window);form.content=icTemplate?icPlanBody:planBody;form.tags.push(planTags[window.period]);
-                    if(icTemplate)form.title='12 月 IC 设计实践';
-                } else if(group&&Object.hasOwn(collections,group)) form.content=collections[group as keyof typeof collections];
-                if(related) {
-                    form.tags.push(followupTag(related));
-                    form.content+=`\n[原记录](/blog/notes?id=${related})\n`;
+                    const window=currentWindow(period??'month',form.day);
+                    form.summary=JSON.stringify(window);form.tags.push(planTags[window.period]);
                 }
+                if(related) form.tags.push(followupTag(related));
                 const value={form,tagsInput:form.tags.join('，')};
                 localRef.current=value;setLocal(value);
             }
@@ -576,8 +571,13 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
         if (confirmDelete && !deleteDialog.current?.open) deleteDialog.current?.showModal();
     },[confirmDelete]);
     useEffect(()=>{if(selectedImage&&!imageDialog.current?.open)imageDialog.current?.showModal();},[selectedImage]);
+    const activeTags=editing&&local?local.tagsInput.split(/[，,\n]/).map(tag=>tag.trim()):cloud?.tags;
+    const sourceId=activeTags?.find(tag=>/^后日谈关联-[1-9]\d{0,14}$/.test(tag))?.slice(followupTag('').length);
+    const sourcePath=sourceId&&'/blog/notes?id='+sourceId;
+    const body=editing?local?.form.content:cloud?.content;
     return <>
         {status && <p role="status">{status}</p>}
+        {sourcePath&&!body?.includes(']('+sourcePath+')')&&<Link className="life-link" href={sourcePath}>查看原记录</Link>}
         {legacy && !busy && !local?.attempt && (!local?.form.content.trim() || !editing) && <button type="button" onClick={()=>{
             setEditing(true);setBusy(true);
             void write({form:legacy.form,revision:cloud?.revision,tagsInput:legacy.form.tags.join('，')})
@@ -607,10 +607,10 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
                 </div>
                 {settingsOpen&&<section className="notes-editor-settings" id="note-editor-settings" aria-label="编辑设置">
                     <div className="notes-editor-meta">
-                        {!isPlan&&<label>类型<select value={local.form.kind} onChange={e=>change({...local,form:retitleDiary(local.form,{kind:e.target.value as Kind})})}>
+                        {!isPlan&&<label>类型<select value={local.form.kind} onChange={e=>change({...local,form:local.form.title.trim()?retitleDiary(local.form,{kind:e.target.value as Kind}):{...local.form,kind:e.target.value as Kind}})}>
                             {isArticle(local.form.kind)?<><option value="article">文章</option><option value="essay">随笔</option></>:<><option value="diary">日记</option><option value="memo">备忘录</option></>}
                         </select></label>}
-                        {!isPlan&&(!cloud||cloud.draft||!isArticle(cloud.kind))&&<label>日期<input type="date" value={local.form.day} onChange={e=>change({...local,form:retitleDiary(local.form,{day:e.target.value})})} /></label>}
+                        {!isPlan&&(!cloud||cloud.draft||!isArticle(cloud.kind))&&<label>日期<input type="date" value={local.form.day} onChange={e=>change({...local,form:local.form.title.trim()?retitleDiary(local.form,{day:e.target.value}):{...local.form,day:e.target.value}})} /></label>}
                         {(!cloud||cloud.draft||!isArticle(cloud.kind))&&<label><input type="checkbox" checked={local.form.pinned} onChange={e=>change({...local,form:{...local.form,pinned:e.target.checked}})} />置顶</label>}
                     </div>
                     <label>标签（用逗号分隔）<input value={local.tagsInput} maxLength={1320} onChange={e=>change({...local,tagsInput:e.target.value})} /></label>
@@ -639,6 +639,9 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
                     }} /></label>
                 </div>}
                 {mode!=='preview'&&<div className="notes-markdown-tools" role="group" aria-label="Markdown 工具">
+                    {isPlan&&!local.form.content&&<button type="button" onClick={()=>insertMarkdown(icTemplate?icPlanBody:planBody)}>{icTemplate?'插入 IC 实践模板':'插入计划提纲'}</button>}
+                    {!isPlan&&!local.form.content&&group&&Object.hasOwn(collections,group)&&<button type="button"
+                        onClick={()=>insertMarkdown(collections[group as keyof typeof collections])}>插入分组提纲</button>}
                     <button type="button" onClick={()=>insertMarkdown('## ')}>小标题</button>
                     <button type="button" onClick={()=>insertMarkdown('- ')}>列表</button>
                     <button type="button" onClick={()=>insertMarkdown('[','](https://)')}>链接</button>

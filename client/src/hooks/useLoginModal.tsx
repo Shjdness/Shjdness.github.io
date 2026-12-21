@@ -70,14 +70,14 @@ export function useLoginModal(onClose?: () => void) {
                         </div>
                     </div>
                     <div className="w-full space-y-3">
-                        <Input
+                        <label>{t('login.guest.code')}<Input
                             value={accessCode}
                             setValue={setAccessCode}
-                            placeholder={t('login.guest.code')}
+                            label={t('login.guest.code')}
                             type="password"
                             autofocus
                             onSubmit={onGuestLogin}
-                        />
+                        /></label>
                         {error && <p className="text-sm text-red-500">{error}</p>}
                         <ButtonWithLoading title={t('login.guest.action')} onClick={onGuestLogin} loading={loading} />
                         <p className="text-xs t-secondary">{t('login.guest.scope')}</p>

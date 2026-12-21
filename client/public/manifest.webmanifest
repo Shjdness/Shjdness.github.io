@@ -6,9 +6,9 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#061a35",
-  "theme_color": "#071f41",
+  "background_color": "#081b38",
+  "theme_color": "#081b38",
   "icons": [
-    { "src": "/favicon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "/orbital-hammer.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }

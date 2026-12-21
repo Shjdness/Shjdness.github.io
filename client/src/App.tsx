@@ -1,12 +1,9 @@
 import {SiteAvatarProvider} from './components/site-avatar'
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Helmet } from 'react-helmet'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { getCookie, removeCookie } from 'typescript-cookie'
 import { DefaultParams, PathPattern, Redirect, Route, Switch, useLocation, useSearch } from 'wouter'
-import Footer from './components/footer'
 import { Header } from './components/header'
 import { AppearanceShell } from './components/appearance'
-import { Padding } from './components/padding'
 import useTableOfContents from './hooks/useTableOfContents.tsx'
 import { client } from './main'
 import { CallbackPage } from './page/callback'
@@ -85,7 +82,6 @@ function App() {
     }
     ref.current = true
   }, [])
-  const favicon = useMemo(() => config.get<string>("favicon"), [config])
   return (
     <ProfileContext.Provider value={profile}><SiteAvatarProvider>
     <AppearanceShell area={location === '/' ? 'home' : 'inner'}
@@ -93,10 +89,6 @@ function App() {
       <ClientConfigContext.Provider value={config}>
           <Fragment key={profile?.id??"anonymous"}>
             {profile&&profile.role!=='member'&&<Suspense fallback={null}><ReminderHost owner={profile.id}/></Suspense>}
-            <Helmet>
-              {favicon &&
-                <link rel="icon" href={favicon} />}
-            </Helmet>
             <Suspense fallback={<div className="route-loading" role="status">正在打开…</div>}>
             <Switch>
             <Route path="/"><HomePage /></Route>
@@ -138,15 +130,15 @@ function App() {
 
             <Route path="/life"><Redirect to="/life/todos" /></Route>
 
-            <RouteMe path="/life/habits" paddingClassName='mx-4'><PrivateLifePage section="habits" /></RouteMe>
-            <RouteMe path="/life/todos" paddingClassName='mx-4'><PrivateLifePage section="todos" /></RouteMe>
-            <RouteMe path="/life/reports" paddingClassName='mx-4'><PrivateLifePage section="reports" /></RouteMe>
-            <RouteMe path="/life/plans" paddingClassName='mx-4'><PrivateLifePage section="plans" /></RouteMe>
-            <RouteMe path="/life/check-in" paddingClassName='mx-4'><PrivateLifePage section="check-in" /></RouteMe>
-            <RouteMe path="/life/calendar" paddingClassName='mx-4'><PrivateLifePage section="calendar" /></RouteMe>
+            <RouteMe path="/life/habits"><PrivateLifePage section="habits" /></RouteMe>
+            <RouteMe path="/life/todos"><PrivateLifePage section="todos" /></RouteMe>
+            <RouteMe path="/life/reports"><PrivateLifePage section="reports" /></RouteMe>
+            <RouteMe path="/life/plans"><PrivateLifePage section="plans" /></RouteMe>
+            <RouteMe path="/life/check-in"><PrivateLifePage section="check-in" /></RouteMe>
+            <RouteMe path="/life/calendar"><PrivateLifePage section="calendar" /></RouteMe>
             <Route path="/life/year"><LegacyLifeCalendar /></Route>
             <Route path="/life/focus-history"><LegacyLifeCalendar /></Route>
-            <RouteMe path="/life/data" paddingClassName='mx-4'><PrivateLifePage section="data" /></RouteMe>
+            <RouteMe path="/life/data"><PrivateLifePage section="data" /></RouteMe>
             <Route path="/life/pomodoro"><Redirect to="/life/todos" /></Route>
             <Route path="/life/rss"><PrivateLifePage section="rss" /></Route>
 
@@ -197,8 +189,8 @@ function App() {
   )
 }
 
-function RouteMe({ path, children, headerComponent, paddingClassName }:
-  { path: PathPattern, children: React.ReactNode | ((params: DefaultParams) => React.ReactNode), headerComponent?: React.ReactNode, paddingClassName?: string }) {
+function RouteMe({ path, children, headerComponent }:
+  { path: PathPattern, children: React.ReactNode | ((params: DefaultParams) => React.ReactNode), headerComponent?: React.ReactNode }) {
   return (
     <Route path={path} >
       {params => {
@@ -206,10 +198,9 @@ function RouteMe({ path, children, headerComponent, paddingClassName }:
           <Header>
             {headerComponent}
           </Header>
-          <Padding className={paddingClassName}>
+          <div className="stellar-page">
             {typeof children === 'function' ? children(params) : children}
-          </Padding>
-          <Footer />
+          </div>
         </>)
       }}
     </Route>
@@ -220,7 +211,7 @@ function RouteMe({ path, children, headerComponent, paddingClassName }:
 function RouteWithIndex({ path, children }:
   { path: PathPattern, children: (params: DefaultParams, TOC: () => JSX.Element, clean: (id: string) => void) => React.ReactNode }) {
   const { TOC, cleanup } = useTableOfContents(".toc-content");
-  return (<RouteMe path={path} headerComponent={TOCHeader({ TOC: TOC })} paddingClassName='mx-4'>
+  return (<RouteMe path={path} headerComponent={TOCHeader({ TOC: TOC })}>
     {params => {
       return children(params, TOC, cleanup)
     }}

@@ -6,8 +6,8 @@ export function readThemeMode(): ThemeMode {
   if (sessionMode) return sessionMode;
   try {
     const value = localStorage.getItem('theme');
-    return value === 'light' || value === 'dark' ? value : 'system';
-  } catch { return 'system'; }
+    return value === 'light' || value === 'dark' || value === 'system' ? value : 'dark';
+  } catch { return 'dark'; }
 }
 function applyTheme(mode: ThemeMode) {
   const resolved = mode === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;

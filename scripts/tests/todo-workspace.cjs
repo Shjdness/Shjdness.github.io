@@ -7,7 +7,7 @@ const load=Module._load;
 Module._load=function(id,...args){return load.call(this,id==='yargs/yargs'?'yargs':id,...args);};
 const puppeteer=Module.createRequire(path.resolve('package.json'))('puppeteer');
 const dist=path.resolve(process.env.LIFE_DIST||'client/dist');
-const contentTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.jpg':'image/jpeg'};
+const contentTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.jpg':'image/jpeg','.svg':'image/svg+xml','.png':'image/png'};
 const host=http.createServer(async (req,res)=>{
   const route=new URL(req.url,'http://localhost').pathname,file=path.join(dist,path.extname(route)?route:'index.html');
   try{const data=await fs.readFile(file);res.writeHead(200,{'content-type':contentTypes[path.extname(file)]??'application/octet-stream'}).end(data);}catch{res.writeHead(404).end();}
@@ -18,6 +18,7 @@ const today=dayAt(0),tomorrow=dayAt(1),after=dayAt(2);
 const tasks=[{id:4,content:'合成待办',type:'task',completed:0,deadlineAt:today+'T23:59:59+08:00'},{id:6,content:'合成逾期任务',type:'task',completed:0,deadlineAt:dayAt(-1)+'T18:00:00+08:00'},{id:7,content:'合成明日截止',type:'task',completed:0,deadlineAt:tomorrow+'T20:00:00+08:00'}];
 
 let basics=[],pendingNetwork=false,stage='initial';
+let holdRetry=false,blockedRetry;
 let events=[],writes=0;const uploads=[];
 const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-2026-12-14');
 (async()=>{
@@ -31,7 +32,10 @@ const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-20
   const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:14000});
   const verify=async(selector,value)=>page.waitForFunction((css,wanted)=>[...document.querySelectorAll(css)].some(node=>node.getClientRects().length&&node.textContent.includes(wanted)),{timeout:14000},selector,value);
   const exact=async(selector,caption)=>(await page.waitForFunction((css,value)=>[...document.querySelectorAll(css)].find(node=>node.getClientRects().length&&!node.disabled&&node.textContent.trim()===value),{timeout:14000},selector,caption)).asElement();
-  const shot=filename=>page.screenshot({path:path.join(output,filename)});
+  const shot=async filename=>{
+    await page.evaluate(()=>Promise.all([...document.querySelectorAll('.stellar-brand img,.stellar-art')].map(image=>image.decode())));
+    return page.screenshot({path:path.join(output,filename)});
+  };
   try{
     page.on('pageerror',error=>errors.push(error.message));
     page.on('dialog',dialog=>dialog.accept());
@@ -71,7 +75,10 @@ const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-20
       if(route==='/life/basics'&&method==='POST'){basics.push({...input,id:91,completed:0,revision:0});return reply({insertedId:91});}
       if(route==='/life/basics/91'&&method==='DELETE'){basics=[];return reply('OK');}
       if(route==='/life/events'){
-        if(pendingNetwork)return req.abort('internetdisconnected');
+        if(pendingNetwork){
+          if(holdRetry&&method==='POST') { blockedRetry=req; return; }
+          return req.abort('internetdisconnected');
+        }
         if(method==='POST'){
           writes++;events=events.filter(e=>e.id!==input.id);
           if(!input.remove)events.push(input);
@@ -83,10 +90,21 @@ const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-20
     });
 
     const click=async text=>{console.log(stage,text);await (await exact('button,a',text)).click()};
+    const fillTimes=async()=>{
+      for(const [label,value] of [['开始时间','09:00'],['结束时间','10:00']]){
+        const field='[aria-label="'+label+'"]';
+        assert.equal(await page.$eval(field,el=>el.value),'');
+        await page.$eval(field,(el,time)=>{
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,time);
+          el.dispatchEvent(new Event('input',{bubbles:true}));
+        },value);
+      }
+    };
     const fit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('dialog[open],.schedule-grid,.today-stack')].every(el=>el.scrollWidth<=el.clientWidth+1)));
     await page.setViewport({width:1440,height:950});
     stage='month';await go('/life/calendar');await verify('.agenda-rows','合成待办');
     await click('＋ 新建');await wait('dialog[open]');await page.type('[aria-label=事项名称]','会议安排');
+    await fillTimes();
     await (await page.$('.event-photos input')).uploadFile(path.join(dist,'avatar.jpg'));
     await wait('.event-photos li img');await page.click('[aria-label="预览附件 1"]');
     await wait('.event-photos dialog img');await click('关闭原图');
@@ -107,9 +125,13 @@ const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-20
     await wait('.event-photos li img');
     assert.equal(uploads.length,1);assert.deepEqual(events[0].imageIds,uploads);
     await page.type('[aria-label=地点]','会议室');await click('保存');
-    await verify('.agenda-rows','会议室');await page.reload();
-    await verify('.agenda-rows','会议室');pendingNetwork=false;
+    await verify('.agenda-rows','会议室');holdRetry=true;await page.reload();
+    await verify('.agenda-rows','会议室');
+    for(let i=0;i<50&&!blockedRetry;i++)await new Promise(r=>setTimeout(r,100));
+    assert.ok(blockedRetry,'offline edit should still be in the queue');
+    pendingNetwork=false;
     await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await blockedRetry.abort('internetdisconnected');
     for(let i=0;i<50&&!events[0]?.location;i++)await new Promise(r=>setTimeout(r,100));
     assert.equal(events[0]?.location,'会议室');
     assert.deepEqual(events[0].imageIds,uploads);assert.equal(uploads.length,1);
@@ -120,6 +142,7 @@ const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-20
     assert.equal(await page.$('.agenda-rows button'),null);
     stage='repeat';await click('＋ 新建');await wait('dialog[open]');
     await page.type('[aria-label=事项名称]','重复验证');
+    await fillTimes();
     await page.select('[aria-label="重复"]','weekly');await page.select('[aria-label="提醒"]','15');
     await wait('.event-notify');await fit();await click('保存');
     await verify('.agenda-rows','重复验证');

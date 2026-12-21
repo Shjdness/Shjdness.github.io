@@ -1,0 +1,295 @@
+/* The masthead and illustrations use the same measure as the reading columns. */
+.stellar-header,.stellar-page {
+  --measure:1140px;
+  --gutter:clamp(28px,4.6vh,54px);
+  width:min(86%,var(--measure));margin-inline:auto;
+}
+.stellar-header {
+  display:flex;align-items:center;gap:clamp(16px,2vw,36px);
+  padding-top:clamp(34px,6.8vh,82px);position:relative;z-index:30;
+}
+.stellar-brand {display:flex;align-items:center;gap:13px;font:730 25px/1.35 var(--book);letter-spacing:.125em;margin-right:auto}
+.stellar-brand img{width:48px;flex:none}
+.stellar-header nav {display:flex;flex:none;white-space:nowrap;gap:clamp(30px,3.9vw,62px)}
+.stellar-header .site-nav-link {
+  position:relative;padding:0;display:grid;align-items:center;min-height:44px;
+  font-size:18px;letter-spacing:.1em;font-weight:620;background:none;
+}
+.stellar-header .site-nav-link[aria-current],.stellar-header a:hover,.stellar-menu button:hover,.stellar-menu summary:hover {color:var(--accent)}
+.stellar-header .site-nav-link[aria-current]::after {
+  content:"";position:absolute;width:12px;height:12px;bottom:-8px;left:calc(50% - 6px);background:currentColor;clip-path:var(--point)
+}
+.stellar-menu {position:relative;flex:none}
+.stellar-menu summary {list-style:none;cursor:pointer;display:grid;place-content:center;min-width:32px;height:44px;font:22px var(--numbers)}
+.stellar-menu summary::-webkit-details-marker {display:none}
+.stellar-menu>div {position:absolute;inset:calc(100% + 6px) 0 auto auto;background:var(--control-menu);padding:12px 20px;min-width:202px;max-height:75svh;overflow:auto;box-shadow:0 14px 48px #0003}
+.stellar-menu>div :is(a,button,.header-clock) {width:100%;display:flex;align-items:center;gap:10px;min-height:44px;color:inherit;border:none;background:none;padding:0;font-size:16px;white-space:nowrap}
+.stellar-menu>div img,.stellar-portrait {border-radius:50%;aspect-ratio:1;object-fit:cover}
+.stellar-menu>div .header-clock {font:14px var(--numbers);color:var(--ink-muted)}
+.stellar-page {padding-block:clamp(17px,3.5vh,38px) clamp(36px,6vh,82px);font-size:17px}
+.stellar-page:has(.notes-workspace){--measure:1420px;width:92%}
+.stellar-page .life-page {padding:0}
+.stellar-page .life-page .life-panel {width:100%;min-width:0;overflow:visible;padding:0;color:var(--ink)}
+.stellar-page :is(.life-title-row:empty,.workspace-pagination:empty){display:none}
+.stellar-page .life-title-row:not(:has(h1)) {justify-content:end}
+.stellar-intro {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin-bottom:var(--gutter);animation:stellar-rise .36s ease-out both;
+}
+.stellar-intro>div {flex:none;max-width:48%}
+.stellar-page .stellar-intro h1 {
+  font:710 clamp(34px,4vw,60px)/1.45 var(--book);letter-spacing:.08em;
+  margin:0 0 13px -.025em;color:var(--ink);overflow-wrap:anywhere;
+}
+.stellar-intro :is(time,p) {display:flex;align-items:center;letter-spacing:.115em;color:var(--ink-muted);font:550 16px/1.64 var(--book);margin:0}
+.stellar-intro time span::before {content:"";display:inline-block;width:6px;height:6px;background:var(--gold);border-radius:50%;margin:0 16px;vertical-align:middle}
+.stellar-art {width:65%;height:auto;min-width:0;pointer-events:none}
+.stellar-home {padding-top:clamp(68px,17vh,200px)}
+.stellar-home .stellar-intro {margin-bottom:clamp(48px,10vh,112px)}
+.stellar-portals {display:flex;flex-wrap:wrap;gap:1.4rem clamp(40px,10vw,180px)}
+.stellar-portals a {display:flex;align-items:center;gap:20px;color:var(--accent);font:600 28px Georgia,serif}
+.stellar-portals span {font:600 18px var(--book);color:var(--ink);letter-spacing:.09em}
+.stellar-portals a:hover span {color:var(--star)}
+.stellar-portrait {margin-top:4rem}
+@keyframes stellar-rise {from{transform:translateY(7px);opacity:.2}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.stellar-intro{animation:none}}
+
+/* Each column of the week has a full-size tap target, including unmarked days. */
+.stellar-habits {display:grid;grid-template-columns:minmax(0,60fr) minmax(0,30fr);gap:var(--gutter) 10%}
+.stellar-heading,.stellar-heading nav,.stellar-memo>div,.habit-create form,.habit-create label {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.stellar-heading {min-height:44px;margin-bottom:9px}
+.stellar-page :is(.stellar-heading,.life-task-board) h2 {color:var(--ink);font:710 23px/1.42 var(--book);letter-spacing:.09em;margin:0}
+.stellar-heading nav {gap:24px}
+.stellar-heading :is(button,time),.stellar-memo>div:not(.stellar-heading),.habit-create summary {
+  color:var(--ink-muted);font-size:15px;cursor:pointer;line-height:2.6;
+}
+.stellar-heading nav [aria-current],.stellar-habits button:not(:disabled):hover,.habit-create summary:hover {color:var(--accent)}
+.stellar-habits button:disabled {opacity:.55}
+.stellar-heading span {font:500 19px var(--numbers);letter-spacing:.05em;color:var(--ink-muted)}
+.habit-week-head,.habit-week-row {display:grid;align-items:center;grid-template-columns:23% repeat(7,minmax(0,1fr))}
+.habit-week-head {font-size:15px;color:var(--ink-muted);padding-bottom:14px}
+.habit-week-head b,.habit-week-head small {display:block;font-weight:500}
+.habit-week-head small {font:18px var(--numbers);margin-top:3px}
+.habit-week-head button.selected,.habit-week-row .habit-selected i {color:var(--accent)}
+.habit-week-head button[aria-current]:not(.selected) b {color:var(--star)}
+.habit-week-row .habit-name {overflow-wrap:anywhere;text-align:left;min-height:44px;color:var(--ink);font-weight:530}
+.habit-star {min-height:58px;display:grid;place-items:center;color:#829bbc}
+.habit-star i {height:14px;width:14px;box-shadow:inset 0 0 0 1px;border-radius:50%}
+.habit-star.done {color:var(--star)}
+.habit-star.done i,.stellar-meter i::after {width:18px;height:18px;clip-path:var(--point);background:currentColor;border-radius:0;box-shadow:none}
+.habit-star.future:not(.done) i {width:5px;height:5px;background:currentColor}
+.habit-create {margin-top:1rem}
+.habit-create summary {width:fit-content}
+.habit-create form {max-width:28rem;margin-block:10px}
+.habit-create label {flex:1;min-width:0;white-space:nowrap}
+.habit-create input {flex:1;min-width:0;padding:.35rem}
+.habit-create form button,.stellar-memo button:last-child {color:var(--accent)}
+.stellar-meter {height:2px;margin-top:24px;background:var(--rule)}
+.stellar-meter i {height:100%;display:block;position:relative;background:linear-gradient(90deg,#4689f2,var(--star))}
+.stellar-meter i::after {content:"";position:absolute;top:-8px;right:-8px;color:var(--gold)}
+.habit-total {margin-bottom:clamp(46px,7.6vh,80px)}
+.stellar-memo label {cursor:text}
+html[data-color-mode] body .site-shell .stellar-memo textarea {
+  display:block;width:100%;padding:0;resize:vertical;min-height:5em;
+  font:inherit;line-height:1.9;background:transparent;box-shadow:none;border:0;
+}
+html[data-color-mode] body .site-shell .stellar-memo textarea:focus {outline:0;box-shadow:inset 0 -1px var(--accent)}
+html[data-color-mode] body .site-shell .stellar-memo textarea:only-of-type:disabled {opacity:.65}
+html[data-color-mode] body .site-shell .stellar-memo:has(.stellar-heading:last-of-type) textarea:not(:focus) {box-shadow:inset 0 -1px var(--rule)}
+.stellar-header:has([aria-label="打开文章目录"]) .stellar-brand span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stellar-header .stellar-brand {min-width:0}
+.stellar-header .stellar-menu button.appearance-trigger {position:static;display:flex;justify-content:start}
+.stellar-page .habit-modal>section {min-width:0;max-height:90svh;overflow:auto}
+.stellar-page .habit-modal>section :is(h2,p){overflow-wrap:anywhere}
+.stellar-page .habit-modal>section .habit-editor-actions {display:flex;flex-wrap:wrap}
+.stellar-page .habit-modal>section :is(label,p) {color:var(--ink-muted)}
+.stellar-page .habit-modal .habit-editor-actions button {color:var(--ink);background:none}
+.stellar-page .habit-modal .habit-editor-actions :is(.habit-delete,button:last-child) {color:var(--accent)}
+.stellar-page .life-archive-list {gap:.9rem}
+.stellar-page .notes-edit-toolbar {top:0;background:var(--paper);border-radius:0}
+.stellar-page .note-picture-editor {background:none;border-radius:0;border:0;box-shadow:inset 0 1px var(--rule)}
+.stellar-page .notes-workspace .notes-publish,.stellar-page :is(.daily-plan-day form,.todo-compose) button {color:var(--accent)}
+.stellar-page :is(.todo-compose,.daily-plan-day) button:disabled {color:var(--ink-muted)}
+.stellar-page .life-task-filters label {max-width:100%}
+.stellar-page .schedule-grid [data-kind] {border:0;border-radius:0;color:var(--ink)}
+.stellar-page .schedule-grid [data-kind]::before {content:"";display:inline-block;background:var(--tint);width:5px;height:5px;border-radius:50%;margin-right:4px;vertical-align:middle}
+@media(max-width:650px){
+  .stellar-page .schedule-grid [data-kind] {font-size:0;text-align:center;line-height:8px;height:8px}
+  .stellar-page .schedule-grid [data-kind]::before{margin:0}
+}
+
+/* Reading columns and editors */
+.stellar-page :is(.workspace-surface,.life-task-board .daily-planner,.life-task-list,.schedule-preview,.schedule-list,.article-reading) {min-width:0;padding:0;border:0;background:none;border-radius:0;box-shadow:none}
+.stellar-page :is(.life-task-board,.notes-workspace,.article-workspace,.schedule-tools,.schedule-list,.schedule-grid,.life-archive-list,.life-backup-controls) :is(button,summary,a):not(.gallery-card,.yarl__button,.gallery-tile) {
+  border-color:transparent;border-radius:0;background:transparent;box-shadow:none;
+}
+.stellar-page :is(button,summary,a):not(:disabled):hover,
+.stellar-page :is(.notes-workspace,.life-task-board,.article-workspace,.schedule-tools,.schedule-grid) :is([aria-pressed=true],[aria-current]) {color:var(--accent)}
+.stellar-page .schedule-grid [aria-current=date] b {color:var(--paper)}
+.stellar-page .schedule-grid [aria-pressed=true] {box-shadow:inset 0 -2px var(--accent)}
+.stellar-page .event-dialog .event-field :is(input,textarea) {width:78%;flex:1}
+.stellar-page :is(.schedule-tools,.life-task-filters,.todo-compose,.daily-plan-day form) label {
+  display:flex;align-items:center;gap:8px;font-size:.9rem;white-space:nowrap;color:var(--ink-muted);min-width:0
+}
+.stellar-page :is(.life-task-filters,.todo-compose,.daily-plan-day form) label input {flex:1;min-width:0;width:100%}
+.stellar-page :is(.today-stack,.life-task-list,.schedule-preview) {margin:0;gap:2rem}
+.stellar-page :is(.daily-planner,.life-task-list,.schedule-preview) h2 {margin-bottom:.75rem}
+.stellar-page .life-task-row,.stellar-page .daily-plan-day article {border:0;padding:.4rem 0}
+.stellar-page .life-task-overdue,.stellar-page .life-task-actions button.life-task-overdue {color:var(--accent)}
+.stellar-page :is(.life-task-line,.daily-plan-main)>button[aria-pressed] {font-size:0;display:grid;place-content:center;min-width:24px}
+.stellar-page :is(.life-task-line,.daily-plan-main)>button[aria-pressed]::after {content:"";display:block;width:14px;height:14px;box-shadow:inset 0 0 0 1px var(--ink-muted);border-radius:50%}
+.stellar-page :is(.life-task-line,.daily-plan-main)>button[aria-pressed=true]::after {clip-path:var(--point);background:var(--accent);box-shadow:none;width:18px;height:18px}
+.stellar-page :is(.life-task-line,.daily-plan-main)>button[aria-pressed=true]+span {color:var(--ink-muted);text-decoration:line-through}
+.stellar-page .life-task-actions summary,.stellar-page .daily-plan-day details summary {color:var(--ink-muted)}
+.stellar-page .life-task-filters button {padding:.3rem .15rem;margin-right:.5rem;font-size:.9rem}
+.stellar-page .life-task-filters label {width:100%}
+.stellar-page .daily-planner nav {gap:10px}
+.stellar-page .daily-planner nav button {padding:.3rem}
+.stellar-page .daily-plan-day {background:none;border:0;padding:0}
+.stellar-page .daily-plan-day form {min-width:0}
+.stellar-page .daily-plan-day form label {flex:1}
+.stellar-page .daily-plan-day form input {min-width:0}
+.stellar-page .daily-planner .daily-plan-date {color:var(--ink-muted)}
+.stellar-page .schedule-preview header {align-items:baseline}
+.stellar-page .life-title-row h1,.stellar-page .notes-toolbar h1 {font:710 clamp(26px,2.3vw,38px) var(--book);color:var(--ink)}
+.stellar-page .life-sync-status {border:0;background:none;color:var(--ink-muted)}
+.stellar-page .life-sync-status.failed {color:var(--accent)}
+.stellar-page .notes-workspace :is(.notes-toolbar,.notes-detail-head,.notes-editor-meta,.notes-nav,.notes-list,.notes-row,.notes-editor-settings,.notes-markdown-tools,.notes-document,.notes-new,.cm-editor,.notes-document-preview) {border:0;background:none;box-shadow:none;border-radius:0}
+.stellar-page .notes-workspace :is(.notes-toolbar,.notes-nav) {padding-inline:0}
+.stellar-page .notes-workspace :is(.notes-nav,.notes-row) a[aria-current] {border-left:2px solid var(--accent);font-weight:bold}
+.stellar-page .notes-workspace .notes-new>div {background:var(--control-menu);color:var(--ink)}
+.stellar-page .notes-list input {min-width:0}
+.stellar-page .notes-list form {max-width:100%}
+.stellar-page .notes-workspace .cm-content {font:16px/1.9 var(--book);color:var(--ink)}
+.stellar-page .notes-workspace .cm-cursor {border-color:var(--accent)}
+.stellar-page .notes-document-preview {line-height:1.9}
+.stellar-page :is(.habit-modal>section,.event-dialog,.notes-publish-dialog),.appearance-dialog,.rss-modal {border:0;border-radius:6px;background:var(--surface);color:var(--ink)}
+.stellar-page .habit-modal input {min-width:0;max-width:100%}
+.stellar-page .article-workspace {width:100%}
+.stellar-page .article-workspace .workspace-toolbar {float:right;margin:0}
+.stellar-page .workspace-search button {white-space:nowrap}
+.stellar-page .workspace-search input {width:clamp(8rem,20vw,17rem);border-radius:0}
+.stellar-page .workspace-tabs {padding:0;gap:1.8rem}
+.stellar-page .workspace-tabs a {padding:0}
+.stellar-page .article-library-content {clear:both;display:grid;align-items:start;gap:1.6rem 10%;padding-top:1rem}
+.stellar-page .article-library-content[data-pinned=true] {grid-template-columns:minmax(0,29fr) minmax(0,61fr)}
+.stellar-page .article-library-content :is(.workspace-muted,.workspace-pagination) {grid-column:1/-1;margin:0}
+.stellar-page .article-library-content .article-group {margin:0;min-width:0;border:0}
+.stellar-page .article-group h2 {font:700 22px/1.5 var(--book);margin:0 0 18px}
+.stellar-page .article-row {border:0;margin-bottom:1rem;padding:0}
+.stellar-page .article-row-link h3 {font-size:19px}
+.stellar-page .article-row-link :is(p,time),.stellar-page .article-row-tags {color:var(--ink-muted);font-size:15px}
+.stellar-page .article-row-link time {font-family:var(--numbers)}
+.stellar-page .article-row-tags button {padding-inline:0;margin-right:1em}
+.stellar-page .article-library-content[data-pinned=true] .article-group:first-of-type h2 {font-size:16px;color:var(--accent)}
+.stellar-page .article-library-content[data-pinned=true] .article-group:first-of-type h3 {font-size:26px}
+.stellar-page .article-library-content[data-pinned=true] .article-group:first-of-type .article-row-link {flex-wrap:wrap}
+.stellar-page .article-reading {max-width:52rem;margin-inline:auto;overflow-wrap:anywhere}
+.stellar-page .article-reading-header h1 {font:710 clamp(26px,2.5vw,38px)/1.5 var(--book)}
+.stellar-page .article-reading .wmde-markdown {font:17px/1.95 var(--book);color:var(--ink)}
+.stellar-page .article-reading .wmde-markdown :is(h1,h2,h3) {font-family:var(--book);color:var(--ink);border:0}
+.stellar-page .article-reading .wmde-markdown :is(h2,h3) {font-size:1.25em}
+:is(.stellar-page,.ReactModalPortal) .text-theme {color:var(--accent)}
+:is(.stellar-page,.ReactModalPortal) button.bg-theme {background:var(--accent);color:var(--paper);border-radius:3px}
+:is(.stellar-page,.ReactModalPortal) button.bg-theme:hover {background:var(--star);color:var(--paper)}
+.ReactModalPortal .bg-w.t-primary {color:var(--ink);background:var(--surface);border-radius:6px}
+.ReactModalPortal .bg-w .t-secondary {color:var(--ink-muted)}
+.ReactModalPortal .bg-w .bg-button {background:none;color:var(--ink)}
+@media(max-width:760px) {
+  .stellar-page .article-reading>article,.stellar-page .article-reading>div {margin-inline:0;padding-inline:0}
+  .stellar-page .article-reading>div>.bg-w {margin-inline:0;padding-inline:0}
+}
+@media(max-width:410px) {
+  .stellar-header:has([aria-label="打开文章目录"]) .stellar-brand span {display:none}
+}
+.site-shell .rss-standalone :is(.rss-standalone-shell,.rss-workspace,.rss-main,.rss-library,.rss-sidebar-card,.rss-card,.rss-reader,.rss-source-card,.rss-storage-card) {background:transparent;box-shadow:none;border-color:transparent;border-radius:0;backdrop-filter:none}
+.site-shell .rss-standalone :is(.rss-space-switch,.rss-sidebar-tools,.rss-sidebar-card,.rss-source-row,.rss-card-copy,.rss-history-tools) {color:var(--ink)}
+.site-shell .rss-standalone :is(button,a):hover {color:var(--accent)}
+.site-shell .rss-card-media {border-radius:0}
+.site-shell .rss-standalone .space-switch,.site-shell .rss-standalone .space-switch a,.site-shell .rss-standalone .rss-sidebar-tools,
+.site-shell .rss-standalone .rss-sidebar-tools :is(a,button) {border:0;background:none;border-radius:0;box-shadow:none}
+.site-shell .rss-standalone .space-switch a {font-size:16px}
+.site-shell .rss-standalone .mobile-life-nav {display:flex;align-items:center;justify-content:space-evenly;gap:.5rem;flex-wrap:wrap}
+.site-shell .rss-standalone .mobile-life-nav a {display:grid;align-content:center;min-height:44px}
+.site-shell .rss-standalone .mobile-life-nav a[aria-current] {color:var(--accent)}
+.site-shell .rss-standalone .is-sidebar-collapsed :is(.mobile-life-nav,.rss-space-switch) {display:none}
+.site-shell .rss-standalone .rss-emblem {min-width:24px}
+.site-shell .rss-standalone .rss-top-actions {background:none;border:0}
+.site-shell .rss-standalone .rss-sidebar-tools {position:static}
+@media(max-width:760px) {
+  .site-shell .rss-standalone .is-sidebar-collapsed :is(.mobile-life-nav,.rss-space-switch){display:flex}
+}
+.site-shell .rss-main-header {border:0;border-radius:0}
+.rss-group-create label {min-width:0}
+.rss-group-create input {width:100%}
+@media(min-width:960px){
+  .stellar-page .life-task-board {grid-template-columns:minmax(0,44fr) minmax(0,46fr);column-gap:9%}
+}
+@media(min-width:1480px) and (min-height:940px) {
+  .stellar-header,.stellar-page {--measure:1170px;--gutter:48px}
+  .stellar-page {font-size:18px;padding-top:32px}
+  .habit-star {min-height:66px}
+  .stellar-heading {margin-bottom:17px}
+}
+@media(max-width:1070px) {
+  .stellar-header,.stellar-page {width:89%}
+  .stellar-habits {column-gap:7%}
+  .stellar-intro :is(time,p) {font-size:14px}
+  .stellar-heading nav {gap:16px}
+  .stellar-page .article-library-content {column-gap:6%}
+}
+@media(max-width:920px) {
+  .stellar-brand {font-size:21px}
+  .stellar-brand img {width:41px}
+  .stellar-heading nav {gap:12px}
+  .stellar-page :is(.stellar-heading,.life-task-board) h2 {font-size:20px}
+}
+@media(max-width:760px) {
+  .stellar-header {padding-top:clamp(20px,3.45svh,34px);gap:10px}
+  .stellar-brand {gap:7px;font-size:18px;letter-spacing:.04em}
+  .stellar-brand img {width:35px}
+  .stellar-header nav {gap:clamp(12px,4vw,28px)}
+  .stellar-header .site-nav-link {font-size:15px;letter-spacing:0}
+  .stellar-header .site-nav-link[aria-current]::after {width:9px;height:9px;bottom:0;left:calc(50% - 4.5px)}
+  .stellar-menu summary {min-width:24px}
+  .stellar-page {font-size:16px;padding-top:24px;--gutter:clamp(24px,3.75svh,36px)}
+  .stellar-page:has(.notes-workspace) {width:94%}
+  .stellar-intro {min-height:clamp(98px,24vw,130px);gap:8px}
+  .stellar-page .stellar-intro h1 {font-size:clamp(23px,6.65vw,39px);letter-spacing:.025em;margin-bottom:8px}
+  .stellar-intro>div {max-width:51%}
+  .stellar-intro :is(p,time) {font-size:12px;letter-spacing:0;white-space:nowrap}
+  .stellar-intro time span::before {margin:0 8px;width:4px;height:4px}
+  .stellar-art {width:60%}
+  .stellar-home {padding-top:10vh}
+  .stellar-home .stellar-intro {flex-direction:column-reverse;align-items:start;gap:2rem}
+  .stellar-home .stellar-intro>div {max-width:100%}
+  .stellar-home .stellar-art {width:100%}
+  .stellar-home .stellar-intro h1 {font-size:36px}
+  .stellar-home .stellar-intro p {font-size:16px}
+  .stellar-habits,.stellar-page .article-library-content[data-pinned=true] {grid-template-columns:minmax(0,1fr)}
+  .stellar-heading {margin-bottom:5px;min-height:36px}
+  .stellar-heading :is(button,time) {font-size:14px}
+  .stellar-heading span {font-size:17px}
+  .habit-week-head,.habit-week-row {grid-template-columns:20% repeat(7,minmax(0,1fr))}
+  .habit-week-head {font-size:14px;padding-bottom:8px}
+  .habit-week-head small {font-size:15px}
+  .habit-week-row .habit-name {font-size:15px}
+  .habit-star {min-height:clamp(48px,6.55svh,58px)}
+  .habit-star.done i {width:16px;height:16px}
+  .habit-star i {width:12px;height:12px}
+  .habit-create {margin-top:4px}
+  .habit-total {margin-bottom:var(--gutter)}
+  .stellar-meter {margin-top:12px}
+  .stellar-page .article-workspace .workspace-toolbar {float:none;margin:0 0 .6rem}
+  .stellar-page .article-library-content {gap:1rem}
+  .stellar-page .workspace-search button {white-space:nowrap}
+}
+@media(max-width:365px) {
+  .stellar-header,.stellar-page{width:92%}
+  .stellar-brand {font-size:16px;gap:4px}
+  .stellar-brand img {width:30px}
+  .stellar-header nav {gap:10px}
+  .stellar-header .site-nav-link {font-size:14px}
+  .stellar-intro time {font-size:11px}
+  .stellar-heading nav {gap:10px}
+}

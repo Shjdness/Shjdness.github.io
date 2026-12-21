@@ -115,7 +115,7 @@ export default function MediaBackup({token}:{token:string}){
         </div>
         <output aria-live="polite">{status}</output>
         {data&&<p>共 {data.items.length} 张 · {size(data.items.reduce((a,i)=>a+i.bytes,0))} · 云端使用中 {data.items.filter(i=>i.used).length} 张</p>}
-        <label>备份口令<input type="password" autoComplete="new-password" disabled={busy} value={password} onChange={e=>secret(e.target.value)} placeholder="至少 12 位，请另行保管"/></label>
+        <label>备份口令（至少 12 位，请另行保管）<input type="password" autoComplete="new-password" disabled={busy} value={password} onChange={e=>secret(e.target.value)}/></label>
         {!!groups.length&&<>
             <label>确认导出口令<input type="password" autoComplete="new-password" disabled={busy} value={confirm} onChange={e=>repeat(e.target.value)}/></label>
             <p>每卷单独下载保存。口令无法找回。</p>

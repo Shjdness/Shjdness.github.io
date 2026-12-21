@@ -5,15 +5,18 @@ import { accountIdFromToken, accountStorageKey, currentWritePause, flushSyncQueu
 import { getCookie } from 'typescript-cookie';
 import { CLOUD_REFRESH_EVENT, invalidateLifeTodos, lifeApi, mayAccessLife, type LifeSection } from './model';
 import { sendQueuedMutation } from './sync';
+import { StellarIntro } from '../../components/stellar';
 import { SyncConflicts } from './sync-conflicts';
 
 export function LifeDenied() {
   return <main className="life-page"><section className="life-panel life-denied"><p className="life-kicker">PRIVATE LIFE</p><h1>这里是私人生活空间</h1><p>登录本身不等于私人访问权限。此区域仅向 Owner 与受信任账户开放。</p><Link className="life-link" href="/">返回公开首页</Link></section></main>;
 }
 
-export function LifeLayout({ section: _section, title, children }: { section: LifeSection; title: string; children: React.ReactNode }) {
-  return <main className="life-page"><Helmet><title>{title} - {process.env.NAME}</title></Helmet><section className="life-panel life-section">
-    <div className="life-title-row"><h1>{title}</h1>{['todos','habits','calendar','data'].includes(_section)&&<LifeSyncStatus showSynced={_section==='data'} />}</div>
+export function LifeLayout({ section, title, children, day }: { section: LifeSection; day?: string; title: string; children: React.ReactNode }) {
+  const illustrated=section==='habits'||section==='todos';
+  return <main className="life-page" data-section={section}><Helmet><title>{title} - {process.env.NAME}</title></Helmet><section className="life-panel life-section">
+    {illustrated&&<StellarIntro day={day}/>}
+    <div className="life-title-row">{!illustrated&&<h1>{title}</h1>}{['todos','habits','calendar','data'].includes(section)&&<LifeSyncStatus showSynced={section==='data'} />}</div>
     <SyncConflicts />{children}
   </section></main>;
 }
@@ -27,6 +30,7 @@ export function LifeSyncStatus({showSynced}:{showSynced:boolean}) {
   const [lastSync, setLastSync] = useState(() => localStorage.getItem(syncStampKey) || '');
   const [syncError, setSyncError] = useState('');
   const inFlight = useRef(false);
+  const reconnectPending = useRef(false);
   const cloudError = useRef('');
   const verified = useRef(false);
   const refresh = async () => {
@@ -89,19 +93,25 @@ export function LifeSyncStatus({showSynced}:{showSynced:boolean}) {
     } finally {
       inFlight.current = false;
       if (current()) void refresh();
-      // A local write can land after the drain but during the cloud read.
-      if (verified.current) void getSyncQueue(accountId).then(queue => {
+      // A reconnect can arrive before the failed offline request settles.
+      if (reconnectPending.current) {
+        reconnectPending.current = false;
+        if (current() && navigator.onLine) void sync(true);
+      } else if (verified.current) void getSyncQueue(accountId).then(queue => {
         if (queue.length && current()) void sync();
       }).catch(() => {});
     }
   };
   useEffect(() => {
     void sync();
-    const handleOnline = () => { void sync(true); };
+    const handleOnline = () => {
+      if (inFlight.current) reconnectPending.current = true;
+      else void sync(true);
+    };
     const handleOffline = () => { setStatus('offline'); void refresh(); };
     window.addEventListener('online', handleOnline); window.addEventListener('offline', handleOffline);
     const unsubscribe = onLocalChange(() => { void refresh(); if (!inFlight.current) void sync(); });
-    return () => { window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); unsubscribe(); };
+    return () => { reconnectPending.current = false; window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); unsubscribe(); };
   }, []);
   useEffect(()=>{
     const until=currentWritePause();
