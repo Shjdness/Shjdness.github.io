@@ -8,9 +8,10 @@ import { HabitView } from '../features/life/habits';
 import { LifeDenied } from '../features/life/layout';
 import { mayAccessLife, type LifeSection } from '../features/life/model';
 import { TodoView } from '../features/life/todos';
-import { RssView } from '../features/life/rss';
+import {lazy} from 'react';
+const RssView=lazy(()=>import('../features/life/rss').then(m=>({default:m.RssView})));
 import { CheckinArchive,LifeData,ReportArchive } from '../features/life/archive';
-import { NotesPage } from './notes';
+const NotesPage=lazy(()=>import('./notes').then(m=>({default:m.NotesPage})));
 
 export function PrivateLifePage({ section }: { section: LifeSection }) {
   const profile = useContext(ProfileContext);

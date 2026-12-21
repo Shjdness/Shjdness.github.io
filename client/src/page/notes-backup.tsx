@@ -1,7 +1,9 @@
+import {lazy,Suspense} from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { getCookie } from 'typescript-cookie';
 import { notesFetch, NotesRequestError } from './notes-api';
 
+const MediaBackup=lazy(()=>import('./media-backup'));
 type Backup = {id:string;filename:string;capturedAt:string;diary:number;memo:number;drafts:number;articleDrafts?:number;bytes:number};
 type Settings = {available:boolean;paused:boolean;automatic:boolean};
 type Preview = {id:number;title:string;kind:'diary'|'memo'|'article'|'essay';state:'same'|'conflict'|'missing'};
@@ -85,6 +87,7 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
         <button aria-expanded={open} onClick={()=>{setOpen(value=>!value);setMessage('');}}>云备份</button>
         {open && <div ref={panel} tabIndex={-1} role="region" aria-label="云备份记录" className="notes-backup-panel">
             <h2>备份记录</h2>
+            <Suspense fallback={<p>载入图片管理…</p>}><MediaBackup token={token}/></Suspense>
             {settings ? settings.available ? <>
                 <p>备份包含已同步的笔记和未发布的文章草稿。本机稿请先同步。</p>
                 <button disabled={busy||settings.paused} onClick={()=>void create()}>立即云备份</button>

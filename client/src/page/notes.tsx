@@ -1,9 +1,14 @@
+import {isArticle,draftKey,legacyKey,deletedKey,importedKey,initialForm,sameForm,legacyWriting,type Local,type LegacyWriting,type Detail} from './note-drafts';
 import {diaryTitle,retitleDiary} from '../../../server/src/utils/diary-title';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { getCookie } from 'typescript-cookie';
 import { Link, useLocation, useSearch } from 'wouter';
 import { Helmet } from 'react-helmet';
-import { Markdown } from '../components/markdown';
+import {lazy,Suspense} from 'react';
+const Preview=lazy(()=>import('./note-preview'));
+function NoteMarkdown(props:{content:string;owner:number;token:string}){
+    return <Suspense fallback={<p role="status">正在排版…</p>}><Preview {...props}/></Suspense>;
+}
 import { ArticleImage } from '../components/article-image';
 import { maxNoteImages,noteImageIds,normalizeImageUrl,setArticleCover } from '../../../server/src/utils/image';
 import { accountStorageKey, getCached, setCached, setCachedIfEmpty } from '../data/local-first';
@@ -24,19 +29,11 @@ import { asMarkdownImage,rememberNoteImage,uploadNoteImages } from './note-media
 import '../styles/notes.css';
 
 export type NotesView = 'all' | 'diary' | 'memo' | 'articles';
-const isArticle = (kind:Kind) => kind === 'article' || kind === 'essay';
 type NoteSummary = { id:number; kind:Kind; title:string; excerpt:string; day:string; updatedAt:number; pinned:boolean; tags:string[];draft?:boolean };
-type Detail = NoteForm & { id:number; updatedAt:number; revision:string };
-type Local = { form:NoteForm; tagsInput:string; revision?:string; attempt?:NoteCreateAttempt };
-type LegacyWriting = { source:string; form:NoteForm };
 type Result = { notes:NoteSummary[]; next:string|null };
 const views: Record<NotesView, string> = { all:'全部笔记', diary:'日记', memo:'备忘录', articles:'文章' };
 export const noteKindLabels: Record<Kind,string> = {diary:'日记',memo:'备忘录',article:'文章',essay:'随笔'};
 const base = '/blog/notes';
-const legacyKey = (id:string) => `blog-note-draft:v1:${id}`;
-const draftKey = (owner:number, id:string) => accountStorageKey(legacyKey(id),owner);
-const deletedKey = (owner:number, id:number) => accountStorageKey('blog-note-deleted:'+id,owner);
-const importedKey = (owner:number, id:string) => accountStorageKey(`blog-old-writing-imported:${id}`,owner);
 const targetView = (form:NoteForm):NotesView => isArticle(form.kind) ? 'articles' : form.kind as 'diary'|'memo';
 const validMonth=/^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])$/;
 
@@ -244,10 +241,6 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
             </section>
         </div>
     </main>;
-}
-
-function initialForm(kind: Kind, draft:boolean): NoteForm {
-    return {kind,title:'',content:'',day:new Date(Date.now()+8*3600_000).toISOString().slice(0,10),draft,pinned:false,tags:[]};
 }
 
 function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLegacy, onSaved, onPublished, onCopy, onDeleted,onDiscarded,group,related,slot,period,icTemplate }:
@@ -749,48 +742,4 @@ function NoteEditor({ owner, token, id, defaultKind, defaultDraft, canRecoverLeg
             </div>
         </dialog>}
     </>;
-}
-
-function sameForm(cloud:Detail,form:NoteForm) {
-    return cloud.kind===form.kind&&cloud.title===(form.title.trim()||(isArticle(form.kind)?'未命名草稿':'未命名笔记'))
-        &&cloud.content===form.content&&cloud.summary===(form.summary??'')&&cloud.day===form.day&&cloud.draft===form.draft&&cloud.pinned===form.pinned
-        &&JSON.stringify([...cloud.tags].sort())===JSON.stringify([...new Set(form.tags)].sort());
-}
-
-function NoteMarkdown({content,owner,token}:{content:string;owner:number;token:string}) {
-    const host=useRef<HTMLDivElement>(null);
-    useEffect(()=>{
-        const nodes=host.current?.querySelectorAll<HTMLElement>('pre.mermaid_default,pre.mermaid_dark');
-        if (!nodes?.length) return;
-        let cancelled=false;
-        void import('mermaid').then(async({default:mermaid})=>{
-            if(cancelled)return;
-            mermaid.initialize({startOnLoad:false,securityLevel:'strict'});
-            await mermaid.run({nodes,suppressErrors:true});
-        }).catch(()=>undefined);
-        return ()=>{cancelled=true;};
-    },[content]);
-    return <div ref={host}><Markdown content={content} owner={owner} token={token} /></div>;
-}
-
-async function legacyWriting(owner:number,id:number|undefined,kind:Kind,base:NoteForm):Promise<LegacyWriting|undefined> {
-    try {
-        const original=noteWriteFields(base);
-        const slots = id===undefined&&isArticle(kind) ? ['new-public', undefined] as const : [id];
-        for (const slot of slots) {
-            const cache=Cache.forAccount(owner,slot);
-            const previous=cache.get('kind');
-            if (id===undefined && (isArticle(kind) ? previous && previous!=='article'&&previous!=='essay' : previous!==kind)) continue;
-            const content=cache.get('content');
-            const title=cache.get('title')??base.title;
-            const summary=cache.get('summary')??base.summary;
-            const tags=cache.get('tags')?.split('#').map(value=>value.trim()).filter(Boolean) ?? base.tags;
-            if (content===null && title===base.title && summary===base.summary && tags===base.tags) continue;
-            const actual=isArticle(kind)&&(previous==='essay'||previous==='article') ? previous : kind;
-            const form={...original,kind:actual,title,summary,content:content??base.content,tags};
-            if (JSON.stringify(form)===JSON.stringify(original)) continue;
-            const source=String(slot??'new');
-            if (!(await getCached<boolean>(importedKey(owner,source),owner).catch(()=>null))?.value) return {source,form};
-        }
-    } catch { return; }
 }

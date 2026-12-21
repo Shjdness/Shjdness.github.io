@@ -12,7 +12,13 @@
     "katex": "0.19.1",
     "prismjs": "1.30.0",
     "postcss-selector-parser": "6.1.5",
-    "js-yaml": "4.3.2"
+    "js-yaml": "4.3.2",
+    "cross-spawn": "7.1.2",
+    "semver": "7.8.6",
+    "ws": "8.23.4",
+    "socks": "2.8.11",
+    "ip-address": "10.7.7",
+    "basic-ftp": "5.3.1"
   },
   "scripts": {
     "dev": "turbo dev",
@@ -37,7 +43,7 @@
     "autoprefixer": "^10.4.19",
     "i18next-parser": "^9.0.0",
     "postcss": "^8.4.38",
-    "puppeteer": "^22.13.0",
+    "puppeteer": "^24.43.1",
     "tailwindcss": "^3.4.3",
     "turbo": "^2.9.14",
     "vitest": "^4.1.12"

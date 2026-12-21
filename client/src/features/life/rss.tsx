@@ -1,29 +1,17 @@
+import {mergePendingRss,readableRssError,formatBytes,dedupeRss} from './rss-state';
+import {SourcePanel} from './rss-source-panel';
 import { useEffect, useRef, useState } from 'react';
 import { getCookie } from 'typescript-cookie';
 import { Helmet } from 'react-helmet';
 import { Link } from 'wouter';
 import { SpaceSwitch, MobileLifeNav } from '../../components/header';
 import { AppearanceButton } from '../../components/appearance';
-import { accountIdFromToken, clearLegacyRssCaches, enqueueMutation, getCached, getSyncQueue, setCached } from '../../data/local-first';
+import { accountIdFromToken, clearLegacyRssCaches, enqueueMutation, getCached, setCached } from '../../data/local-first';
 import { lifeApi, type RssData, type RssGroup, type RssItem, type RssStorage, type RssSubscription } from './model';
 import { dedupeRssItems } from './rss-identity';
 
 type RssPreviewItem = Pick<RssItem, 'title' | 'url' | 'summary' | 'publishedAt' | 'thumbnailUrl'> & { externalId: string };
 type ResolvedFeed = { sourceUrl: string; feedUrl: string; provider: string; platform: string; externalId: string; title: string; description: string; siteUrl: string; icon: string; category: string; preview: RssPreviewItem[] };
-async function mergePendingRss(value: RssData, ownerId: number) {
-  const patches = (await getSyncQueue(ownerId)).filter(item => item.entity === 'rss' && item.action === 'update');
-  if (!patches.length) return value;
-  return { ...value, items: value.items.map(item => { let next = item; for (const queued of patches) { const payload = queued.payload as { id: number; patch: { read?: boolean; starred?: boolean } }; if (payload.id === item.id) next = { ...next, ...(payload.patch.read === undefined ? {} : { read: payload.patch.read ? 1 : 0 }), ...(payload.patch.starred === undefined ? {} : { starred: payload.patch.starred ? 1 : 0 }) }; } return next; }) };
-}
-
-function readableRssError(error: unknown, fallback: string) {
-  if (!(error instanceof Error)) return fallback;
-  try { const value = JSON.parse(error.message) as { summary?: string; message?: string }; return value.summary || value.message || fallback; } catch { return error.message || fallback; }
-}
-
-const formatBytes = (value: number) => value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(2)} GB` : value >= 1024 ** 2 ? `${(value / 1024 ** 2).toFixed(1)} MB` : `${Math.max(0, value / 1024).toFixed(0)} KB`;
-const dedupeRss = (value: RssData): RssData => ({ ...value, items: dedupeRssItems(value.items) });
-
 export function RssView() {
   const [data, setData] = useState<RssData | null>(null);
   const [filter, setFilter] = useState<'all' | 'unread' | 'starred'>('all');
@@ -205,11 +193,4 @@ export function RssView() {
     {showGroups && <div className="rss-modal-backdrop" onMouseDown={() => setShowGroups(false)}><section className="rss-modal rss-group-manager" onMouseDown={event => event.stopPropagation()}><header><div><small>SOURCE GROUPS</small><h2>管理分组</h2></div><button onClick={() => setShowGroups(false)}><i className="ri-close-line" /></button></header><div className="rss-group-create"><input value={newGroup} placeholder="新分组名称" onChange={event => setNewGroup(event.target.value)} /><button onClick={() => void createGroup()}>创建</button></div>{persistedGroups.map((group, index) => <div className="rss-group-manage-row" key={group.id}><strong>{group.name}</strong><span>{subscriptions.filter(source => source.category === group.name).length} 个来源</span><button disabled={index === 0} title="上移" onClick={() => void moveGroup(group, -1)}><i className="ri-arrow-up-line" /></button><button disabled={index === persistedGroups.length - 1} title="下移" onClick={() => void moveGroup(group, 1)}><i className="ri-arrow-down-line" /></button><button onClick={() => void renameGroup(group)}><i className="ri-edit-line" /></button><button onClick={() => void deleteGroup(group)}><i className="ri-delete-bin-line" /></button></div>)}</section></div>}
     {editingSource && <div className="rss-modal-backdrop" onMouseDown={() => setEditingSource(null)}><section className="rss-modal" onMouseDown={event => event.stopPropagation()}><header><div><small>SOURCE SETTINGS</small><h2>{displayName(editingSource)}</h2></div><button onClick={() => setEditingSource(null)}><i className="ri-close-line" /></button></header><SourcePanel source={editingSource} groups={groupNames} busy={busy} onRefresh={() => void refreshSource(editingSource)} onRemove={() => void removeSource(editingSource)} onSaved={() => { setEditingSource(null); void load(); }} /></section></div>}
   </section></main>;
-}
-
-function SourcePanel({ source, groups, busy, onRefresh, onRemove, onSaved }: { source: RssSubscription; groups: string[]; busy: boolean; onRefresh: () => void; onRemove: () => void; onSaved: () => void }) {
-  const [alias, setAlias] = useState(source.alias || source.title); const [description, setDescription] = useState(source.description || ''); const [category, setCategory] = useState(source.category || '其他'); const [saving, setSaving] = useState(false);
-  useEffect(() => { setAlias(source.alias || source.title); setDescription(source.description || ''); setCategory(source.category || '其他'); }, [source.id]);
-  const save = async () => { setSaving(true); try { await lifeApi(`/rss/subscriptions/${source.id}`, { method: 'POST', body: JSON.stringify({ alias, description, category }) }); onSaved(); } finally { setSaving(false); } };
-  return <><p className="rss-context-kicker">SOURCE INFO</p><img className="rss-context-icon" src={source.favicon || '/favicon.png'} alt="" /><h2>{source.alias || source.title}</h2><span>{source.platform} · {source.provider}</span><label>显示名称<input value={alias} onChange={event => setAlias(event.target.value)} /></label><label>分类<select value={category} onChange={event => setCategory(event.target.value)}>{groups.map(name => <option key={name} value={name}>{name}</option>)}{!groups.includes(category) && <option value={category}>{category}</option>}</select></label><label>备注<textarea value={description} onChange={event => setDescription(event.target.value)} /></label><button className="rss-save" disabled={saving} onClick={() => void save()}>{saving ? '保存中…' : '保存来源信息'}</button><button onClick={onRefresh} disabled={busy}><i className="ri-refresh-line" /> 更新这个来源</button>{source.historyPolicy && <div className="rss-history-info"><strong>历史：{source.historyPolicy === 'full' ? '补齐可访问历史' : '近两年'}</strong><p>{source.historyReason}</p><p>状态：{{pending:'等待补录',running:'正在补录',complete:'已完成',partial:'部分完成',failed:'待重试'}[source.historyStatus || 'pending'] || source.historyStatus}</p>{source.historyError && <p role="alert">{source.historyError}</p>}<small>标注“约”的发布日期来自目录估算；已读和收藏不会被补录覆盖。</small></div>}<p>{source.lastError || (source.lastFetchedAt ? `上次更新：${new Date(source.lastFetchedAt).toLocaleString()}` : '等待首次更新')}</p><a className="rss-feed-url" href={source.sourceUrl || source.siteUrl || source.feedUrl} target="_blank" rel="noreferrer">访问来源 <i className="ri-external-link-line" /></a><button className="rss-remove" onClick={onRemove}>取消订阅</button></>;
 }

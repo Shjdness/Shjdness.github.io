@@ -28,6 +28,7 @@ it('scopes and pages schedules, preserves links and rejects stale writes',async(
         await raw.batch(migration.trim().split(/;\s*(?=CREATE)/).map(statement=>raw.prepare(statement)));
         await raw.exec("CREATE TABLE note_media(id TEXT PRIMARY KEY,owner_id INTEGER);");
         await raw.exec(readFileSync(new URL('../../sql/0044-event-images.sql',import.meta.url),'utf8').split(';')[0]);
+        await raw.exec(readFileSync(new URL('../../sql/0046-calendar-media.sql',import.meta.url),'utf8').split(';').slice(0,3).join(';')+';');
         const env = { DB:raw,   OWNER_GITHUB_ID:'41',S3_ACCESS_HOST:'https://example.invalid',
             JWT_SECRET:'test-only-schedule-signing-secret-32-chars',RIN_GITHUB_CLIENT_ID:'fixture',RIN_GITHUB_CLIENT_SECRET:'fixture' } as unknown as Env;
         const db=drizzle(env.DB,{schema});
@@ -77,7 +78,13 @@ it('scopes and pages schedules, preserves links and rejects stale writes',async(
         expect((await request(url,a,row)).status).toBe(409);
         expect((await json(month)).events).toHaveLength(0);
         expect(await raw.prepare("SELECT image_ids FROM life_events WHERE deleted=1").first('image_ids')).toBe('[]');
-        await raw.batch(Array.from({length:101},()=>raw.prepare("INSERT INTO life_events VALUES(1,?,?,'x','学习',?,?,0,'','',NULL,0,'[]')").bind(key(),key(),startAt,row.endAt)));
+        const series={...row,todoId:null,id:key(),revision:key(),repeatRule:'weekly',reminder:15,repeatUntil:Date.parse('2027-04-01T00:00:00+08:00')-1};
+        await json(url,a,series);
+        expect((await json(url+'?month=2027-03')).events[0]).toMatchObject({repeatRule:'weekly',reminder:15});
+        expect((await json(url+'?month=2027-05')).events).toHaveLength(0);
+        expect((await request(url,a,{...series,id:key(),repeatRule:'bad'})).status).toBe(400);
+        await json(url,a,{...series,base:series.revision,revision:key(),remove:true});
+        await raw.batch(Array.from({length:101},()=>raw.prepare("INSERT INTO life_events(owner_id,id,revision,content,category,start_at,end_at,all_day,location,notes,todo_id,deleted,image_ids) VALUES(1,?,?,'x','学习',?,?,0,'','',NULL,0,'[]')").bind(key(),key(),startAt,row.endAt)));
         const first=await json(month);
         expect(first.events).toHaveLength(100);
         expect((await json(month+'&after='+first.after)).events).toHaveLength(1);

@@ -89,3 +89,20 @@
     .notes-document-split { display:block; }
     .notes-document-split .notes-document-preview { margin-top:.45rem; }
 }
+
+.media-vault{margin:.6rem 0;padding:.7rem;border:1px solid #89999755;border-radius:14px;min-width:0;overflow-wrap:anywhere}
+.media-vault summary{cursor:pointer;font-weight:600}
+.media-vault[open] summary{color:var(--accent);margin-bottom:.6rem}
+.media-vault p,.media-vault label{font-size:.9rem;line-height:1.55}
+.media-vault output:not(:empty){padding:.55rem .65rem;margin:.6rem 0;background:color-mix(in srgb,var(--accent) 8%,transparent);border-radius:10px}
+.media-vault .media-actions button[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 11%,transparent)}
+.media-vault .media-actions button{min-height:2.5rem}
+.media-vault>label{display:block;margin:.6rem 0}
+@media(max-width:480px){.notes-toolbar .notes-backup-panel{padding:.65rem}.media-vault{padding:.6rem}.media-vault .media-actions button{font-size:.84rem;flex:1 1 auto}}
+.media-vault .media-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;margin-block:.65rem}
+.media-vault input[type=password],.media-vault input[type=file]{width:100%;min-width:0;max-width:100%;margin:.35rem 0}
+.media-vault .media-list{max-height:12rem;overflow:auto}
+.media-vault .media-list label{display:flex;gap:.55rem;align-items:center;min-height:40px}
+.media-vault .media-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.media-vault .media-list small{margin-left:auto;flex:none}
+.media-vault output{display:block;font-size:.91rem;line-height:1.6}

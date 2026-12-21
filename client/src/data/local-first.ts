@@ -66,6 +66,31 @@ export const withTimeout = <T>(promise: Promise<T>, ms = 3000) => Promise.race<T
   new Promise<T>((_, reject) => window.setTimeout(() => reject(new Error('请求超时，已使用本地数据')), ms)),
 ]);
 
+export async function pendingMedia(owner:number){
+  const found=new Set<string>();
+  const scan=(value:unknown)=>{
+    for(const id of JSON.stringify(value??null).match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/gi)??[])found.add(id.toLowerCase());
+  };
+  scan(await getSyncQueue(owner));
+  const prefix=accountStorageKey('blog-note-draft:',owner);
+  await storeRequest('cache','readonly',store=>{
+    const cursor=store.openCursor();
+    cursor.addEventListener('success',()=>{
+      const entry=cursor.result;
+      if(!entry)return;
+      const k=String(entry.key);
+      if(k.startsWith(prefix)||k.startsWith('blog-note-draft:'))scan(entry.value.value);
+      entry.continue();
+    });
+    return store.count();
+  });
+  for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i);
+    if(k&&/draft|writing/i.test(k))scan(localStorage.getItem(k));
+  }
+  return found;
+}
+
 export async function getCached<T>(key: string, ownerId = currentAccountId()) {
   const scopedKey = scopedCacheKey(key, ownerId);
   if (!scopedKey) return null;
@@ -93,7 +118,7 @@ export async function patchEventMonths(owner:number, change:import('../../../ser
       const first=Date.parse(month+'-01'),end=new Date(first);
       end.setUTCMonth(end.getUTCMonth()+1);
       const events=record.value.events.filter((e:{id:string})=>e.id!==change.id);
-      const include=!change.remove&&change.startAt<end.getTime()-28800000&&change.endAt>first-28800000;
+      const include=!change.remove&&change.startAt<end.getTime()-28800000&&(change.endAt>first-28800000||!!change.repeatRule&&change.repeatRule!=='none'&&(change.repeatUntil??Infinity)>=first-28800000-86400000);
       if(include||events.length!==record.value.events.length){
         if(include)events.push(change);
         entry.update({...record,value:{...record.value,events}});

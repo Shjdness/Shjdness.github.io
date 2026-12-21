@@ -48,8 +48,10 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
             "INSERT INTO feeds(id,uid,title,content,kind,draft) VALUES(10,1,'public','public fixture','article',0),(11,2,'other note','other secret','memo',0);",
             "INSERT INTO feeds(id,uid,alias,title,content,kind,draft,listed,created_at) VALUES(20,1,'old-alias','old diary','Legacy diary','diary',0,0,unixepoch('2025-01-01')),(21,1,NULL,NULL,'Private draft','memo',1,0,unixepoch('2025-01-01'));",
         ].join('\n'));
+        await raw.exec('CREATE TABLE life_events(owner_id INTEGER,deleted INTEGER,image_ids TEXT);');
         const migration=readFileSync(new URL('../../sql/0042-note-media.sql',import.meta.url),'utf8').replace(/^--[^\n]*\n/gm,'');
         await raw.batch(migration.trim().split(/;\s*(?=CREATE|INSERT)/).map(statement=>raw.prepare(statement)));
+        await raw.exec('ALTER TABLE note_media ADD COLUMN archived_at INTEGER;');
         const env = { DB:raw, NOTES_BACKUPS:bucket, NOTES_BACKUP_KEY:'a1'.repeat(32), OWNER_GITHUB_ID:'41',S3_ACCESS_HOST:'https://example.invalid',
             JWT_SECRET:'test-only-notes-signing-secret-32-chars',RIN_GITHUB_CLIENT_ID:'fixture',RIN_GITHUB_CLIENT_SECRET:'fixture' } as unknown as Env;
         const db=drizzle(env.DB,{schema});
@@ -257,6 +259,18 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         expect(await (await upload(mediaId,a)).json()).toEqual(await uploaded.json());
         expect((await upload(mediaId,b)).status).not.toBe(200);
         expect((await upload(otherId,a)).status).toBe(200);
+        const inventory=async()=>await (await mediaRequest('/media/inventory',a)).json() as {items:{id:string;archived:boolean;used:boolean}[]};
+        const archiveImages=async(on:boolean)=>runRequestContext(env,db,()=>api.media.handle(new Request('http://localhost/media/archive',{
+            headers:{Authorization:'Bearer '+a,'Content-Type':'application/json'},method:'POST',body:JSON.stringify({archive:on,ids:[mediaId]})
+        }))).then(r=>r.json()) as Promise<{updated:string[]}>;
+        expect((await mediaRequest('/media/inventory')).status).toBe(403);
+        expect((await inventory()).items.find(i=>i.id===mediaId)).toMatchObject({used:false,archived:false});
+        expect((await archiveImages(true)).updated).toEqual([mediaId]);
+        expect((await inventory()).items.find(i=>i.id===mediaId)?.archived).toBe(true);
+        expect((await archiveImages(false)).updated).toEqual([mediaId]);
+        await raw.prepare("INSERT INTO life_events VALUES(1,0,?)").bind(JSON.stringify([mediaId])).run();
+        expect((await archiveImages(true)).updated).toEqual([]);
+        await raw.exec('UPDATE life_events SET deleted=1');
         const image='/media/'+mediaId;
         expect((await mediaRequest(image)).status).toBe(404);
         expect((await mediaRequest(image,b)).status).toBe(404);
@@ -275,6 +289,7 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         expect(await json(imagePublishPath,a,{...imagePublish,images:[mediaId]})).toEqual({id:withImage.insertedId});
         expect((await mediaRequest(image)).status).toBe(200);
         expect((await mediaRequest('/media/'+otherId)).status).toBe(404);
+        expect((await archiveImages(true)).updated).toEqual([]);
         const library=await (await mediaRequest('/media/library',a)).json() as {items:{id:string;articles:string[]}[]};
         expect(library.items.find(item=>item.id===mediaId)?.articles).toEqual([article.title]);
         const imagePublished=await json('/notes/'+withImage.insertedId);

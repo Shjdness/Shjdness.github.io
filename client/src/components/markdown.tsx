@@ -1,11 +1,7 @@
 import "katex/dist/katex.min.css";
 import React, { cloneElement, isValidElement, useEffect, useMemo, useRef } from "react";
 import ReactMarkdown from "react-markdown";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import {
-  base16AteliersulphurpoolLight,
-  vscDarkPlus,
-} from "react-syntax-highlighter/dist/esm/styles/prism";
+const Highlight=React.lazy(()=>import('./code-highlight'));
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
@@ -70,20 +66,9 @@ export function Markdown({content,owner,token}:{content:string;owner?:number;tok
           if (isCodeBlock) {
             return (
               <div className="relative group">
-                <SyntaxHighlighter
-                  PreTag="div"
-                  className="rounded"
-                  language={language}
-                  style={
-                    colorMode === "dark"
-                      ? vscDarkPlus
-                      : base16AteliersulphurpoolLight
-                  }
-                  wrapLongLines={true}
-                  codeTagProps={{ style: codeBlockStyle }}
-                >
-                  {String(children).replace(/\n$/, "")}
-                </SyntaxHighlighter>
+                <React.Suspense fallback={<code>{children}</code>}>
+                  <Highlight dark={colorMode==='dark'} language={language} style={codeBlockStyle} code={String(children).replace(/\n$/, "")}/>
+                </React.Suspense>
                 <button className="absolute top-1 right-1 px-2 py-1 bg-w rounded-md text-sm bg-hover select-none invisible group-hover:visible"
                   onClick={() => {
                     navigator.clipboard.writeText(String(children));

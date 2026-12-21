@@ -43,7 +43,8 @@ export function LifeService() {
                 const table=lifeEvents;
                 const rows=await db.select().from(table).where(and(
                     eq(table.ownerId,uid!),eq(table.deleted,0),lt(table.startAt,next.getTime()-zone),
-                    gte(table.startAt,start-zone-366*dayMs),gte(table.endAt,start-zone+1),
+                    or(and(gte(table.startAt,start-zone-366*dayMs),gte(table.endAt,start-zone+1)),
+                        and(sql`${table.repeatRule} != 'none'`,sql`(${table.repeatUntil} IS NULL OR ${table.repeatUntil}>=${start-zone-dayMs})`)),
                     query.after?sql`(${table.startAt},${table.id}) > (${Number(query.after.split(':')[0])},${query.after.split(':')[1]})`:undefined
                 )).orderBy(table.startAt,table.id).limit(101);
                 const page=rows.slice(0,100),last=page[page.length-1];
@@ -61,16 +62,18 @@ export function LifeService() {
                 const ownerId=uid!,table=lifeEvents;
                 const match=and(eq(table.ownerId,ownerId),eq(table.id,id));
                 const imageIds=body.imageIds, encoded=JSON.stringify(imageIds??[]);
-                const data={...(imageIds===undefined?{}:{imageIds}),revision,content:content.trim(),category,startAt,endAt,allDay,location,notes,todoId};
+                const {repeatRule,repeatUntil,reminder}=body;
+                const data={...(repeatRule===undefined?{}:{repeatRule,repeatUntil:repeatUntil??null}),
+                    ...(reminder===undefined?{}:{reminder}),...(imageIds===undefined?{}:{imageIds}),revision,content:content.trim(),category,startAt,endAt,allDay,location,notes,todoId};
                 const linked=todoId===null||remove?sql`1`:sql`exists(select 1 from life_todos where owner_id=${ownerId} and id=${todoId} and type='task')`;
                 const allowed=remove||!imageIds?.length?linked:sql`${linked} and (select count(*) from note_media
                     where owner_id=${ownerId} and id in (select value from json_each(${encoded})))=${imageIds.length}`;
                 // A scrubbed tombstone prevents late offline creates from reviving a deletion.
                 const saved=base?await db.update(table).set(remove?
-                    {revision,deleted:1,content:'',category:'',startAt:0,endAt:0,allDay:0,location:'',notes:'',imageIds:[],todoId:null}:data
+                    {revision,deleted:1,content:'',category:'',startAt:0,endAt:0,allDay:0,location:'',notes:'',imageIds:[],repeatRule:'none',repeatUntil:null,reminder:null,todoId:null}:data
                 ).where(and(match,eq(table.deleted,0),eq(table.revision,base),allowed)).returning({revision:table.revision})
-                :await db.all(sql`insert into life_events(owner_id,id,revision,content,category,start_at,end_at,all_day,location,notes,todo_id,image_ids)
-                    select ${ownerId},${id},${revision},${data.content},${category},${startAt},${endAt},${allDay},${location},${notes},${todoId},${encoded}
+                :await db.all(sql`insert into life_events(owner_id,id,revision,content,category,start_at,end_at,all_day,location,notes,todo_id,image_ids,repeat_rule,repeat_until,reminder)
+                    select ${ownerId},${id},${revision},${data.content},${category},${startAt},${endAt},${allDay},${location},${notes},${todoId},${encoded},${repeatRule??'none'},${repeatUntil??null},${reminder??null}
                     where ${allowed} on conflict(owner_id,id) do nothing returning revision`);
                 if(saved.length)return {revision};
                 const current=await db.query.lifeEvents.findFirst({where:match});
@@ -80,6 +83,8 @@ export function LifeService() {
             },{body:t.Object({
                 id:t.String({pattern:uuid.source}),revision:t.String({pattern:uuid.source}),base:t.Union([t.Null(),t.String({pattern:uuid.source})]),
                 content:t.String({maxLength:240}),location:t.String({maxLength:160}),notes:t.String({maxLength:2000}),
+                repeatRule:t.Optional(t.String({maxLength:8})),repeatUntil:t.Optional(t.Union([t.Integer(),t.Null()])),
+                reminder:t.Optional(t.Union([t.Integer(),t.Null()])),
                 imageIds:t.Optional(t.Array(t.String({pattern:uuid.source}),{maxItems:maxEventImages})),
                 category:t.String({maxLength:10}),startAt:t.Integer(),endAt:t.Integer(),allDay:t.Integer(),
                 todoId:t.Union([t.Null(),t.Integer({minimum:1})]),remove:t.Boolean()

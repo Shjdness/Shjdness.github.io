@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v6';
+const CACHE_VERSION = 'v7';
 const STATIC_CACHE = `shjdness-static-${CACHE_VERSION}`;
 const PAGE_CACHE = `shjdness-pages-${CACHE_VERSION}`;
 const FIXED_ASSETS = [
@@ -50,4 +50,11 @@ self.addEventListener('fetch', event => {
   if (/\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg)$/i.test(url.pathname)) {
     event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(async response => { if (response.ok) (await caches.open(STATIC_CACHE)).put(request, response.clone()); return response; })));
   }
+});
+
+self.addEventListener('notificationclick', event => {
+  if (!event.notification.tag.startsWith('life-')) return;
+  event.notification.close();
+  const date = event.notification.data?.date;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) event.waitUntil(self.clients.openWindow('/life/calendar/?date='+date));
 });

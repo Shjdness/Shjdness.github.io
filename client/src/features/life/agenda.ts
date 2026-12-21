@@ -10,6 +10,24 @@ export function datesOf(month:string) {
  end.setUTCMonth(end.getUTCMonth()+1);
  return Array.from({length:(end.getTime()-start)/dayMs},(_,i)=>dayOf(start+i*dayMs));
 }
+// Each row keeps its original series for editing. Only the displayed occurrence moves.
+export type Occurrence=ScheduleEvent&{series?:ScheduleEvent};
+export function eventsOn(e:ScheduleEvent,start:number):Occurrence[]{
+ const end=start+dayMs;
+ if(!e.repeatRule||e.repeatRule==='none')return e.startAt<end&&e.endAt>start?[e]:[];
+ const anchor=new Date(e.startAt+zone),duration=e.endAt-e.startAt;
+ const results:Occurrence[]=[];
+ for(const midnight of [start-dayMs,start]){
+   const at=midnight+(e.startAt+zone)%dayMs;
+   if(at<e.startAt||at+duration<=start||at>(e.repeatUntil??Infinity))continue;
+   const date=new Date(at+zone);
+   if(e.repeatRule==='weekly'&&date.getUTCDay()!==anchor.getUTCDay())continue;
+   if((e.repeatRule==='monthly'||e.repeatRule==='yearly')&&date.getUTCDate()!==anchor.getUTCDate())continue;
+   if(e.repeatRule==='yearly'&&date.getUTCMonth()!==anchor.getUTCMonth())continue;
+   results.push({...e,series:e,startAt:at,endAt:at+duration});
+ }
+ return results;
+}
 export function overlay(events:ScheduleEvent[],changes:EventChange[]){
  const result=new Map(events.map(e=>[e.id,e]));
  for(const e of changes)if(e.remove)result.delete(e.id);else result.set(e.id,e);
@@ -20,13 +38,13 @@ export function agendaFor(date:string,events:ScheduleEvent[],basics:DailyBasic[]
  const start=midnight(date),end=start+dayMs;
  const plan=basics.filter(b=>b.date===date);
  const tasks=new Map(todos.map(t=>[t.id,t]));
- const slots=events.filter(e=>e.startAt<end&&e.endAt>start);
+ const slots=events.flatMap(e=>eventsOn(e,start));
  const linked=new Set(slots.map(e=>e.todoId));
  const rows:Row[]=slots.map(e=>{
    const todo=e.todoId?tasks.get(e.todoId):undefined;
    const basic=plan.find(b=>b.clientKey==='event:'+e.id+':'+date||(todo&&b.todoId===todo.id));
    const priority=!!basic;
-   return {key:e.id,title:e.content,category:e.category,done:!!(todo?.completed??basic?.completed),event:e,todo,priority,
+   return {key:e.series?e.id+':'+e.startAt:e.id,title:e.content,category:e.category,done:!!(todo?.completed??basic?.completed),event:e,todo,priority,
     time:e.allDay?'全天':(e.startAt<start?'前日':timeOf(e.startAt))+'–'+(e.endAt===end?'24:00':e.endAt>end?'次日':timeOf(e.endAt)),
     rank:e.allDay?0:e.startAt};
  });

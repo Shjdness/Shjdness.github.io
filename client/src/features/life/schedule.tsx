@@ -1,3 +1,6 @@
+import {ReminderControl} from './reminder-host';
+import {exportEvent} from './event-reminders';
+import type {Occurrence} from './agenda';
 import {EventPhotos,type Photo} from './event-photos';
 import {rememberNoteImage,validateImageFile} from '../../page/note-media';
 import {useEffect,useRef,useState} from 'react';
@@ -77,6 +80,7 @@ export function Rows({rows,now,open}:{rows:Row[];now:number;open:(e:ScheduleEven
    const tag=event&&!row.done?countdown(event,now):'';
    const body=<><i data-kind={row.category}/><time>{row.time}</time><span>{row.done?'✓ ':row.priority?'★ ':''}{row.title}
     {!!event?.imageIds?.length&&<small>图片 × {event.imageIds.length}</small>}
+    {event?.repeatRule&&event.repeatRule!=='none'&&<small>重复日程</small>}
     {event?.location&&<small>{event.location}</small>}
     {event&&row.todo&&row.todo.content!==row.title&&<small>关联 · {row.todo.content}</small>}</span>{tag&&<em>{tag}</em>}</>;
    return event?<button key={row.key} data-done={row.done} onClick={()=>open(event)}>{body}</button>:<Link key={row.key} data-done={row.done} href={row.href!}>{body}</Link>;
@@ -84,7 +88,13 @@ export function Rows({rows,now,open}:{rows:Row[];now:number;open:(e:ScheduleEven
 }
 export type Editor={date:string;event?:ScheduleEvent;todo?:LifeTodo};
 export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoStore;close:()=>void;go:(date:string)=>void}){
- const {event:e,date,todo}=editor;
+ const {date,todo}=editor;
+ const occurrence=editor.event as Occurrence|undefined;
+ const e=occurrence?.series??occurrence;
+ const [rule,setRule]=useState(e?.repeatRule??'none');
+ const [until,setUntil]=useState(e?.repeatUntil?dayOf(e.repeatUntil):'');
+ const [alarm,setAlarm]=useState(String(e?.reminder??''));
+ const repeating=!!e?.repeatRule&&e.repeatRule!=='none';
  const dialog=useRef<HTMLDialogElement>(null);
  const [owner]=useState(()=>accountIdFromToken(getCookie('token')));
  const [title,setTitle]=useState(e?.content??todo?.content.slice(0,240)??'');
@@ -115,7 +125,7 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
    setBusy(true);
    try{
     assertCurrentAccount(owner);
-    const date=dayOf(e.startAt);
+    const date=dayOf(occurrence?.startAt??e.startAt);
     const payload={localId:-Date.now(),clientKey:'event:'+e.id+':'+date,date,content:e.content,todoId:e.todoId,sortOrder:3};
     const queue=await getSyncQueue(owner);
     if(queue.some(i=>i.entity==='event'&&(i.payload as EventChange).id===e.id))throw Error('请先同步这条日程。');
@@ -130,7 +140,7 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
  };
  const save=async(remove:boolean)=>{
   if(busy||!owner)return;
-  if(remove&&!window.confirm('删除此日程？关联待办将保留。'))return;
+  if(remove&&!window.confirm(repeating?'删除整组重复日程？关联待办将保留。':'删除此日程？关联待办将保留。'))return;
   setBusy(true);
   try{
     assertCurrentAccount(owner);
@@ -143,9 +153,12 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
      ...(remove&&e?e:{id:e?.id??crypto.randomUUID(),content:title.trim(),category,allDay:Number(all),location:place.trim(),notes:notes.trim(),todoId:link||null,
        startAt:all?midnight(start):Date.parse(start+'T'+from+':00+08:00'),
        endAt:all?midnight(end)+dayMs:Date.parse(end+'T'+to+':00+08:00')}),
+     repeatRule:rule,repeatUntil:rule!=='none'&&until?midnight(until)+dayMs-1:null,
+     reminder:alarm===''?null:Number(alarm),
      imageIds:remove?[]:photos.map(p=>p.id),
      base:e?.revision??null,revision:crypto.randomUUID(),remove
     };
+    if(rule!=='none'&&(change.endAt-change.startAt>dayMs||change.repeatUntil!=null&&change.repeatUntil<change.startAt))throw Error('重复日程每次最多 24 小时，重复截止日不能早于首次开始日期。');
     if(!validEvent(change))throw Error('请填写标题，并确认结束晚于开始，跨度不超过 366 天。');
     if(!remove)for(const photo of photos){
       if(!photo.file)continue;
@@ -158,7 +171,7 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
     assertCurrentAccount(owner);close();refresh();if(!remove)go(start);
   }catch(reason){setBusy(false);setError(reason instanceof Error?reason.message:'无法保存，请重试')}
  };
- const changed=e&&(notes!==e.notes||place!==e.location||category!==e.category||all!==!!e.allDay||
+ const changed=e&&(rule!==(e.repeatRule??'none')||until!==(e.repeatUntil?dayOf(e.repeatUntil):'')||alarm!==String(e.reminder??'')||notes!==e.notes||place!==e.location||category!==e.category||all!==!!e.allDay||
    JSON.stringify(photos.map(p=>p.id))!==JSON.stringify(e.imageIds??[])||e.content!==title||e.todoId!==(link||null)||
    dayOf(e.startAt)!==start||dayOf(e.endAt-(e.allDay?1:0))!==end||(!all&&(from!==timeOf(e.startAt)||to!==timeOf(e.endAt))));
  const dates={type:'date',min:'2000-01-01',max:'2100-12-31',required:true};
@@ -176,6 +189,18 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
  <label>全天<input type="checkbox" checked={all} onChange={a=>setAll(a.target.checked)}/></label>
  <div className="event-time">开始<input {...dates} aria-label="开始日期" value={start} onChange={a=>{if(start===end||a.target.value>end)setEnd(a.target.value);setStart(a.target.value)}}/>{!all&&<input aria-label="开始时间" type="time" required value={from} onChange={a=>setFrom(a.target.value)}/>}</div>
  <div className="event-time">结束<input {...dates} aria-label="结束日期" value={end} onChange={a=>setEnd(a.target.value)}/>{!all&&<input aria-label="结束时间" type="time" required value={to} onChange={a=>setTo(a.target.value)}/>}</div>
+ {repeating&&<small>正在编辑整组日程。开始和结束为首次发生时间。</small>}
+ <div className="event-options"><label>重复<select aria-label="重复" value={rule} onChange={a=>setRule(a.target.value)}>
+ {Object.entries({none:'不重复',daily:'每天',weekly:'每周',monthly:'每月',yearly:'每年'}).map(([v,name])=><option key={v} value={v}>{name}</option>)}
+ </select></label>
+ <label>提醒<select aria-label="提醒" value={alarm} onChange={a=>setAlarm(a.target.value)}>
+ <option value="">不提醒</option><option value="0">{all?'当天 09:00':'开始时'}</option>
+ {[5,15,30,60,1440].map(value=><option value={value} key={value}>提前 {value===1440?'1 天':value===60?'1 小时':value+' 分钟'}</option>)}
+ </select></label></div>
+ {rule!=='none'&&<><label>重复截止<input {...dates} required={false} aria-label="重复截止" min={start} value={until} onChange={a=>setUntil(a.target.value)}/></label>
+ <small>可留空。遇到没有该日期的月份会跳过。</small></>}
+ {alarm!==''&&owner&&<div className="event-notify">{all&&<small>全天提醒按北京时间 09:00 计算。</small>}<ReminderControl owner={owner}/></div>}
+ {e&&<button type="button" disabled={busy||changed} onClick={()=>exportEvent(e)}>导出到系统日历 (.ics)</button>}
  <label>关联待办<select value={link} onChange={a=>{const id=Number(a.target.value);setLink(id);if(!title)setTitle(store.items.find(t=>t.id===id)?.content.slice(0,240)??'')}}>
  <option value={0}>不关联</option>{!!link&&!store.items.some(t=>t.id===link)&&<option value={link}>原关联待办</option>}
  {store.items.filter(t=>t.id>0&&((t.type==='task'&&!t.completed)||t.id===link)).map(t=><option key={t.id} value={t.id}>{t.content}</option>)}</select></label>
@@ -183,7 +208,7 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
  <textarea aria-label="备注" placeholder="备注" maxLength={2000} value={notes} onChange={a=>setNotes(a.target.value)}/>
  {owner&&<EventPhotos owner={owner} photos={photos} busy={busy} add={addPhotos} remove={id=>{setPhotos(photos.filter(p=>p.id!==id));setError('')}}/>}
  {e&&<button type="button" disabled={busy||changed} onClick={()=>void prioritize()}>加入开始当天的三件事</button>}
- {e&&<button type="button" className="life-task-overdue" disabled={busy} onClick={()=>void save(true)}>删除日程</button>}
+ {e&&<button type="button" className="life-task-overdue" disabled={busy} onClick={()=>void save(true)}>{repeating?'删除整组日程':'删除日程'}</button>}
  </>}
  {error&&<p role="alert">{error}</p>}
  </form></dialog>

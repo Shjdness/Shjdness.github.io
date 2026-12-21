@@ -118,6 +118,18 @@ const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-20
     assert.equal(events.length,0);
     await page.reload();await verify('.agenda-rows','合成待办');
     assert.equal(await page.$('.agenda-rows button'),null);
+    stage='repeat';await click('＋ 新建');await wait('dialog[open]');
+    await page.type('[aria-label=事项名称]','重复验证');
+    await page.select('[aria-label="重复"]','weekly');await page.select('[aria-label="提醒"]','15');
+    await wait('.event-notify');await fit();await click('保存');
+    await verify('.agenda-rows','重复验证');
+    await page.waitForFunction(()=>!document.querySelector('.life-sync-status'));
+    await page.click('.agenda-rows button');await wait('dialog[open]');
+    assert.equal(await page.$eval('[aria-label="重复"]',el=>el.value),'weekly');
+    assert.equal(await page.$eval('[aria-label="提醒"]',el=>el.value),'15');
+    await click('删除整组日程');
+    for(let i=0;i<50&&events.length;i++)await new Promise(r=>setTimeout(r,100));
+    assert.equal(events.length,0);
     stage='dense';
     events=Array.from({length:20},(_,i)=>({id:crypto.randomUUID(),revision:crypto.randomUUID(),content:'学习计划 '+i,category:'学习',startAt:Date.parse(today+'T00:00:00+08:00')+3600000*i,endAt:Date.parse(today+'T00:00:00+08:00')+3600000*(i+1),allDay:0,todoId:null,notes:'',location:''}));
     await page.reload();await verify('.agenda-rows','学习计划');
@@ -138,7 +150,7 @@ const output=path.resolve(process.env.LIFE_OUTPUT||'../../outputs/life-agenda-20
       await go('/life/todos');await verify('.daily-planner','学习计划 19');
     }
     await page.evaluate(()=>document.documentElement.setAttribute('data-color-mode','dark'));await new Promise(r=>setTimeout(r,400));await shot('todos-dark.png');await go('/life/pomodoro');await verify('.today-stack','今日三件事');
-    assert.equal(writes,3);assert.deepEqual(errors,[]);console.log('passed',writes);
+    assert.equal(writes,5);assert.deepEqual(errors,[]);console.log('passed',writes);
   }catch(error){console.log(await page.evaluate(()=>{const rows=[];let el=document.querySelector('.today-stack,.schedule-grid');while(el){rows.push([el.tagName,el.className,el.clientWidth,el.scrollWidth,getComputedStyle(el).padding]);el=el.parentElement}return rows}));await shot('failure.png');console.error(stage,page.url(),calls.slice(-10),errors,error);process.exitCode=1;}
   finally{await browser.close();host.close();}
 })().catch(error=>{console.error(error);host.close();process.exitCode=1;});

@@ -25,6 +25,7 @@ const FeedPage = lazy(() => import('./page/feed').then(module => ({ default: mod
 const NotesPage = lazy(() => import('./page/notes').then(module => ({ default: module.NotesPage })))
 const PrivateLifePage = lazy(() => import('./page/life.tsx').then(module => ({ default: module.PrivateLifePage })))
 
+const ReminderHost=lazy(()=>import('./features/life/reminder-host'));
 const LIFE_PROFILE_CACHE = 'shjdshy-life-profile';
 const cachedProfile = () => {
   const accountId = accountIdFromToken(getCookie('token'));
@@ -91,6 +92,7 @@ function App() {
       className={location === '/' ? 'site-shell--home' : location.startsWith('/life') ? 'site-shell--life' : 'site-shell--blog'}>
       <ClientConfigContext.Provider value={config}>
           <Fragment key={profile?.id??"anonymous"}>
+            {profile&&profile.role!=='member'&&<Suspense fallback={null}><ReminderHost owner={profile.id}/></Suspense>}
             <Helmet>
               {favicon &&
                 <link rel="icon" href={favicon} />}
