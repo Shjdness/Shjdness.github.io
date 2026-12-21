@@ -50,7 +50,7 @@ const output=process.env.LIFE_OUTPUT;
       return reply(data[route]??{});
     });
     const screens=[
-      ['habits','/life/habits?note='+date,'.habit-star'],
+      ['habits','/life/habits/?note='+date,'.habit-star'],
       ['home','/','.stellar-home'],
       ['articles','/blog/articles','.article-row'],
       ['archive','/blog/articles?view=archive','.archive-month'],
@@ -78,6 +78,7 @@ const output=process.env.LIFE_OUTPUT;
       await page.evaluate(()=>document.fonts.ready);
       if(name==='habits'){
         assert.equal(await page.$eval('html',e=>e.dataset.colorMode),'dark');
+        assert.equal(await page.$eval('.stellar-header nav a[aria-current]',e=>e.textContent),'习惯');
         assert.equal(await page.$eval('#day-note',n=>n.value),'');
         assert.equal(await page.$eval('.stellar-meter',m=>m.getAttribute('aria-valuenow')),'2');
         await page.type('#day-note','周五');
@@ -124,7 +125,11 @@ const output=process.env.LIFE_OUTPUT;
     await guest.setRequestInterception(true);
     guest.on('request',req=>new URL(req.url()).origin===base?req.continue():req.abort());
     await guest.setViewport({width:320,height:740});
-    await guest.goto(base+'/life/habits');
+    await guest.goto(base+'/life/todos/');
+    await guest.waitForSelector('.life-denied');
+    assert.equal(await guest.$eval('.stellar-header nav a[aria-current]',e=>e.textContent),'待办');
+    await guest.click('.stellar-header nav a[href="/life/habits"]');
+    await guest.waitForSelector('.stellar-header nav a[href="/life/habits"][aria-current]');
     await guest.waitForSelector('.life-denied');
     assert.equal(await guest.$('.habit-week'),null);
     await guest.click('.stellar-menu summary');

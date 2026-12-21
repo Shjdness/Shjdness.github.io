@@ -14,6 +14,7 @@ export function Header({ children }: { children?: React.ReactNode }) {
     const profile = useContext(ProfileContext);
     const { t } = useTranslation();
     const [location] = useLocation();
+    const section=location.split('/')[2];
     const avatar=useSiteAvatar();
     const menu=useRef<HTMLDetailsElement>(null);
     const { LoginModal, setIsOpened } = useLoginModal();
@@ -34,14 +35,18 @@ export function Header({ children }: { children?: React.ReactNode }) {
             <span>{process.env.NAME}</span>
         </Link>
         <nav aria-label="页面栏目">
-            <NavItem href="/life/todos" title="待办" selected={location==='/life/todos'}/>
+            <NavItem href="/life/todos" title="待办" selected={location.startsWith('/life/')&&section==='todos'}/>
             <NavItem href="/blog/articles" title="文章" selected={location.startsWith('/blog/')&&!location.startsWith('/blog/notes')}/>
-            <NavItem href="/life/habits" title="习惯" selected={location==='/life/habits'}/>
+            <NavItem href="/life/habits" title="习惯" selected={location.startsWith('/life/')&&section==='habits'}/>
         </nav>
         <details ref={menu} className="stellar-menu" onBlur={e=>{
             if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))close();
         }}>
-            <summary aria-label="更多栏目与账号" title="更多栏目与账号"><i className="ri-more-line" aria-hidden="true"/></summary>
+            <summary aria-label="更多栏目与账号" title="更多栏目与账号">
+                <svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="currentColor">
+                    <circle cx="4" cy="11" r="1.5"/><circle cx="11" cy="11" r="1.5"/><circle cx="18" cy="11" r="1.5"/>
+                </svg>
+            </summary>
             <div>
                 <Link href="/" onClick={close}><img src={avatar} width="32" height="32" alt="网站头像"/>{process.env.NAME}</Link>
                 {profile?.canWrite&&<Link href="/blog/notes" onClick={close}>笔记</Link>}
@@ -96,7 +101,7 @@ function NavBar() {
                 <NavItem title="待办" selected={section==='todos'} href="/life/todos" />
                 <NavItem title="习惯" selected={section==='habits'} href="/life/habits" />
                 <NavItem title="日历" selected={['calendar','plans','reports','focus-history','check-in','year'].includes(section)} href="/life/calendar" />
-                <NavItem title="RSS" selected={location === '/life/rss'} href="/life/rss" />
+                <NavItem title="RSS" selected={section==='rss'} href="/life/rss" />
             </>}
         </>
     )
