@@ -98,6 +98,12 @@ export async function getCached<T>(key: string, ownerId = currentAccountId()) {
   return record || null;
 }
 
+export function readAccountCacheRange<T>(ownerId:number,prefix:string) {
+  const start=accountStorageKey(prefix,ownerId);
+  return storeRequest<CacheValue<T>[]>('cache','readonly',store=>
+    store.getAll(IDBKeyRange.bound(start,start+'\uffff')));
+}
+
 export async function setCached<T>(key: string, value: T, ownerId = currentAccountId()) {
   const scopedKey = scopedCacheKey(key, ownerId);
   if (!scopedKey) throw new Error('Authenticated account required for private cache');

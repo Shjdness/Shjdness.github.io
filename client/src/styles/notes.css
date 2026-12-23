@@ -1,4 +1,4 @@
-.notes-workspace { min-height: 65vh; margin: 0 auto; width: 100%; color: var(--ink); background: var(--surface); border: 1px solid var(--surface-edge); border-radius: 1rem; }
+.notes-workspace { min-height:65vh; margin:0 auto; width:100%; color:var(--ink); }
 .notes-toolbar, .notes-detail-head { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: .6rem; padding: .85rem 1rem; border-bottom: 1px solid currentColor; }
 .notes-toolbar h1, .notes-detail-head h2 { font-size: 1.4rem; font-weight: 700; overflow-wrap: anywhere; }
 .notes-toolbar > div, .notes-editor-meta { display: flex; flex-wrap: wrap; gap: .6rem; }
@@ -60,7 +60,9 @@
 .note-picture-editor .cm-scroller { font-family:inherit; overflow:auto; }
 .note-picture-editor .cm-content { padding:.6rem; caret-color:currentColor; }
 .note-picture-editor .cm-line { overflow-wrap:anywhere; }
-.note-picture-editor .cm-editor.cm-focused { outline:2px solid var(--accent); outline-offset:1px; }
+.note-picture-editor .cm-editor.cm-focused { outline:none; box-shadow:inset 0 1px var(--accent); }
+.stellar-page .notes-workspace .note-picture-editor .cm-editor.cm-focused { box-shadow:inset 0 1px var(--accent); }
+.note-picture-editor .cm-scroller .cm-content { padding:.7rem 0; }
 .notes-workspace .note-picture-widget { display:inline-flex; max-width:100%; flex-direction:column; align-items:center; gap:.25rem; margin:.25rem 0; }
 .note-picture-widget img { max-width:100%; max-height:19rem; object-fit:contain; border-radius:.35rem; }
 .note-picture-widget span { font-size:.8rem; overflow-wrap:anywhere; }
@@ -72,6 +74,32 @@
 .notes-edit pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .notes-reader, .notes-backup-panel { overflow-wrap: anywhere; }
 .notes-reader > p, .notes-list > p { margin: .6rem 0; }
+.notes-draft-status { min-height:1.9rem; line-height:1.65; font-size:.89rem; color:var(--ink-muted); }
+.notes-draft-status [role=alert],.notes-draft-status button { color:var(--accent); }
+.notes-draft-status button { padding-block:0; }
+.notes-list .notes-local-filter { padding-left:0; color:var(--star); font-size:.9em; }
+.notes-local-row strong { display:block; overflow:hidden; text-overflow:ellipsis; }
+.notes-local-row small,.notes-row :is(small,span) { color:var(--ink-muted); font-size:.88em; }
+.notes-row a[aria-current] small,.notes-local-row[aria-current] { color:var(--accent); }
+.notes-list form button { white-space:nowrap; }
+.notes-list-filters { font-size:.89rem; color:var(--ink-muted); }
+.notes-workspace .notes-list-filters label { display:flex; align-items:center; gap:.5rem; }
+.notes-list-filters input { min-width:0; }
+.notes-edit .notes-title { font-size:.88rem; color:var(--ink-muted); }
+.notes-edit .notes-title input { font:650 clamp(1.18rem,1.55vw,1.45rem)/1.55 var(--book); padding:.2rem 0; color:var(--ink); }
+html[data-color-mode] body .site-shell .notes-edit .notes-title input { background:none; }
+.notes-workspace .notes-markdown-tools { font-size:.93rem; color:var(--ink-muted); gap:.2rem .95rem; }
+.notes-workspace .notes-markdown-tools button { padding-inline:0; }
+.notes-workspace .notes-edit-toolbar { padding-inline:0; }
+.notes-workspace .notes-edit-toolbar button { padding:.3rem .45rem; }
+.notes-workspace .notes-edit-toolbar button:first-child { padding-left:0; }
+.notes-workspace .notes-edit-toolbar button:last-child { padding-right:0; }
+.notes-workspace .notes-document-preview { max-height:70dvh; overflow:auto; }
+.notes-document [hidden] { display:none; }
+.notes-document .cm-content input[type=checkbox] { width:1.05rem; height:1.05rem; cursor:pointer; accent-color:var(--accent); vertical-align:middle; }
+.notes-workspace .note-picture-widget { padding:0; background:none; box-shadow:none; border:0; }
+.notes-workspace .note-picture-widget span { color:var(--ink-muted); }
+.notes-workspace .note-picture-widget:focus-visible { outline:2px solid var(--accent); }
 .notes-return { display: none; }
 .notes-backup-panel { padding: 1rem; border-bottom: 1px solid currentColor; }
 .notes-backup-panel ul { display: grid; gap: .35rem; max-height: 40vh; overflow: auto; }

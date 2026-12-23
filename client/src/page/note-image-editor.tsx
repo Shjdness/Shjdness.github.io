@@ -1,7 +1,7 @@
 import {forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
 import {Compartment,EditorState,RangeSet,type Range} from '@codemirror/state';
 import {Decoration,EditorView,keymap,ViewPlugin,WidgetType,type DecorationSet,type ViewUpdate} from '@codemirror/view';
-import {markdown} from '@codemirror/lang-markdown';
+import {markdown,markdownLanguage} from '@codemirror/lang-markdown';
 import {syntaxTree} from '@codemirror/language';
 import {defaultKeymap,history,historyKeymap} from '@codemirror/commands';
 import {loadNoteImage} from './note-media';
@@ -11,21 +11,32 @@ export type PictureEditorHandle={selection:()=>{start:number;end:number};focus:(
 type Props={value:string;owner:number;token:string;source:boolean;disabled:boolean;onChange:(value:string)=>void;
     onFile:(file:File)=>void;onUrl:(url:string)=>void;onImage:(image:ImageInEditor)=>void};
 
+// CodeMirror can reuse a DOM node with a different widget instance.
+const imageResources=new WeakMap<HTMLElement,{controller:AbortController;temporary?:string}>();
+
 class ImageWidget extends WidgetType {
-    private controller?:AbortController;
-    private temporary?:string;
-    constructor(readonly image:ImageInEditor,readonly owner:number,readonly token:string,readonly open:(image:ImageInEditor)=>void){super();}
-    eq(other:ImageWidget){return this.image.src===other.image.src&&this.image.alt===other.image.alt&&this.image.from===other.image.from&&this.image.to===other.image.to;}
-    toDOM(){
+    constructor(readonly image:{src:string;alt:string},readonly markup:string,
+        readonly owner:number,readonly token:string,readonly open:(image:ImageInEditor)=>void){super();}
+    eq(other:ImageWidget){
+        return this.owner===other.owner&&this.token===other.token&&this.markup===other.markup;
+    }
+    toDOM(view:EditorView){
         const button=document.createElement('button');button.type='button';button.className='note-picture-widget';
         button.setAttribute('aria-label','图片选项：'+(this.image.alt||'未命名图片'));
         const label=document.createElement('span');label.textContent=this.image.alt||'图片';
-        button.append(label);button.addEventListener('click',()=>this.open(this.image));
-        const controller=new AbortController();this.controller=controller;
+        button.append(label);
+        button.addEventListener('click',()=>{
+            if(!view.contentDOM.contains(button)||view.state.readOnly)return;
+            // A preceding edit moves this particular occurrence, even when several images share a URL.
+            const from=view.posAtDOM(button),to=from+this.markup.length;
+            if(view.state.sliceDoc(from,to)===this.markup)this.open({...this.image,from,to});
+        });
+        const controller=new AbortController();
+        imageResources.set(button,{controller});
         void loadNoteImage(this.image.src,this.owner,this.token,true,controller.signal).then(result=>{
             if(controller.signal.aborted){if(result.temporary&&result.url)URL.revokeObjectURL(result.url);return;}
             if(!result.url){label.textContent=(this.image.alt||'图片')+' · 暂不可用';return;}
-            if(result.temporary)this.temporary=result.url;
+            if(result.temporary)imageResources.set(button,{controller,temporary:result.url});
             const img=document.createElement('img');img.alt=this.image.alt;img.decoding='async';img.referrerPolicy='no-referrer';
             img.addEventListener('error',()=>{img.remove();label.textContent=(this.image.alt||'图片')+' · 暂不可用';},{once:true});
             img.src=result.url;button.prepend(img);
@@ -33,21 +44,49 @@ class ImageWidget extends WidgetType {
         return button;
     }
     ignoreEvent(){return true;}
-    destroy(){this.controller?.abort();if(this.temporary)URL.revokeObjectURL(this.temporary);}
+    destroy(dom:HTMLElement){
+        const resource=imageResources.get(dom);
+        resource?.controller.abort();
+        if(resource?.temporary)URL.revokeObjectURL(resource.temporary);
+        imageResources.delete(dom);
+    }
+}
+
+class TaskWidget extends WidgetType {
+    constructor(readonly done:boolean){super();}
+    eq(other:TaskWidget){return this.done===other.done;}
+    toDOM(view:EditorView){
+        const box=document.createElement('input');
+        box.type='checkbox';box.checked=this.done;
+        box.setAttribute('aria-label',this.done?'标为未完成':'标为完成');
+        box.addEventListener('change',()=>{
+            const from=view.posAtDOM(box);
+            if(view.state.readOnly||!/^\[[ xX]\]$/.test(view.state.sliceDoc(from,from+3))){
+                box.checked=this.done;return;
+            }
+            view.dispatch({changes:{from:from+1,to:from+2,insert:box.checked?'x':' '},userEvent:'input'});
+        });
+        return box;
+    }
+    ignoreEvent(){return true;}
 }
 
 function pictureExtension(props:React.MutableRefObject<Props>) {
     const decorate=(view:EditorView)=>{
         const ranges:Range<Decoration>[]=[];
         for(const {from,to} of view.visibleRanges)syntaxTree(view.state).iterate({from,to,enter(node){
+            if(node.name==='TaskMarker'){
+                const done=view.state.sliceDoc(node.from+1,node.from+2)!==' ';
+                ranges.push(Decoration.replace({widget:new TaskWidget(done)}).range(node.from,node.to));
+                return false;
+            }
             if(node.name!=='Image')return;
             const url=node.node.getChild('URL');
             if(!url)return false;
             const src=view.state.sliceDoc(url.from,url.to).replace(/^<|>$/g,'');
             const markup=view.state.sliceDoc(node.from,node.to);
             const alt=/^!\[([^\]]*)\]/.exec(markup)?.[1]??'';
-            const image={src,alt,from:node.from,to:node.to};
-            const widget=new ImageWidget(image,props.current.owner,props.current.token,value=>props.current.onImage(value));
+            const widget=new ImageWidget({src,alt},markup,props.current.owner,props.current.token,value=>props.current.onImage(value));
             ranges.push(Decoration.replace({widget}).range(node.from,node.to));
             return false;
         }});
@@ -83,7 +122,7 @@ export const PictureEditor=forwardRef<PictureEditorHandle,Props>(function Pictur
             return false;
         };
         const view=new EditorView({parent:host.current,state:EditorState.create({doc:latest.current.value,extensions:[
-            markdown(),history(),keymap.of([...defaultKeymap,...historyKeymap]),EditorView.lineWrapping,
+            markdown({base:markdownLanguage}),history(),keymap.of([...defaultKeymap,...historyKeymap]),EditorView.lineWrapping,
             EditorView.contentAttributes.of({'aria-label':'正文','aria-multiline':'true'}),
             presentation.current.of(latest.current.source?[]:images),editable.current.of(EditorState.readOnly.of(latest.current.disabled)),
             EditorState.transactionFilter.of(tr=>tr.newDoc.length>1_000_000?[]:tr),

@@ -18,6 +18,8 @@ import { useColorMode } from "../utils/darkModeUtils";
 import { markdownSchema } from "./markdown-schema";
 import {ArticleImage} from "./article-image";
 
+const MarkdownSource=React.createContext('');
+
 export function Markdown({content,owner,token}:{content:string;owner?:number;token?:string}) {
   const colorMode = useColorMode();
   const [index, setIndex] = React.useState(-1);
@@ -30,13 +32,8 @@ export function Markdown({content,owner,token}:{content:string;owner?:number;tok
 
 
 
-  const Content = useMemo(() => (
-    <ReactMarkdown
-      className="toc-content dark:text-neutral-300"
-      remarkPlugins={[gfm, remarkMermaid, remarkMath, remarkAlert]}
-      children={content}
-      rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSchema], rehypeKatex]}
-      components={{
+  // Stable renderers keep image elements mounted when nearby Markdown changes.
+  const components=useMemo<NonNullable<React.ComponentProps<typeof ReactMarkdown>['components']>>(()=>({
         img({src,alt}) {
           return <ArticleImage src={src} alt={alt} owner={owner} token={token} onOpen={show} />;
         },
@@ -45,7 +42,7 @@ export function Markdown({content,owner,token}:{content:string;owner?:number;tok
           const { children, className, node, ...rest } = props;
           const match = /language-(\w+)/.exec(className || "");
 
-          const curContent = content.slice(node?.position?.start.offset || 0);
+          const curContent = React.useContext(MarkdownSource).slice(node?.position?.start.offset || 0);
           const isCodeBlock = curContent.trimStart().startsWith("```");
 
           const codeBlockStyle = {
@@ -69,7 +66,7 @@ export function Markdown({content,owner,token}:{content:string;owner?:number;tok
                 <React.Suspense fallback={<code>{children}</code>}>
                   <Highlight dark={colorMode==='dark'} language={language} style={codeBlockStyle} code={String(children).replace(/\n$/, "")}/>
                 </React.Suspense>
-                <button className="absolute top-1 right-1 px-2 py-1 bg-w rounded-md text-sm bg-hover select-none invisible group-hover:visible"
+                <button type="button" className="absolute top-1 right-1 px-2 py-1 bg-w rounded-md text-sm bg-hover select-none invisible group-hover:visible"
                   onClick={() => {
                     navigator.clipboard.writeText(String(children));
                     setCopied(true);
@@ -263,12 +260,20 @@ export function Markdown({content,owner,token}:{content:string;owner?:number;tok
         div({ children, node, ...props }) {
           return <div {...props}>{children}</div>;
         },
-      }}
-    />), [content,colorMode,owner,token])
+  }),[owner,token,colorMode]);
 
+  const Content=useMemo(()=>(
+    <MarkdownSource.Provider value={content}>
+      <ReactMarkdown
+        className="toc-content dark:text-neutral-300"
+        remarkPlugins={[gfm, remarkMermaid, remarkMath, remarkAlert]}
+        rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSchema], rehypeKatex]}
+        components={components}
+      >{content}</ReactMarkdown>
+    </MarkdownSource.Provider>
+  ),[content,components]);
 
-
-  const show = (src: string | undefined) => {
+  function show(src: string | undefined) {
     const parent = root.current;
     if (!parent) return;
     const slidesLocal = Array.from(parent.querySelectorAll('.article-image-open img'))
