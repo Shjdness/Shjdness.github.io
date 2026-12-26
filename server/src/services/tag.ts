@@ -1,7 +1,8 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import Elysia, { t } from "elysia";
 import type { DB } from "../_worker";
-import { feedHashtags, hashtags, writingTagOptions } from "../db/schema";
+import { hashtags, writingTagOptions } from "../db/schema";
+import { hasFileReference } from "../utils/note-file";
 import { getDB, getEnv } from "../utils/di";
 import { PublicCache } from "../utils/cache";
 import { setup } from "../setup";
@@ -112,7 +113,7 @@ export function TagService() {
 
 export function normalizeTagName(value: string): string | null {
   const name = value.trim().replace(/^#/, '').trim();
-  return name && name.length <= 64 && !/[#\u0000-\u001f\u007f]/.test(name) ? name : null;
+  return name && name.length <= 64 && !/[#\u0000-\u001f\u007f]/.test(name) && !hasFileReference(name) ? name : null;
 }
 
 export function normalizeTagNames(tags: string[]): string[] | null {
@@ -123,14 +124,6 @@ export function normalizeTagNames(tags: string[]): string[] | null {
 
 /** Vocabulary can be prepared independently; post contents and their bindings
  * must be committed together by the caller's D1 batch transaction. */
-export async function prepareTagBinding(db: DB, feedId: number, ownerId: number, kind: string, tags: string[]) {
-  const tagIds=await prepareTagIds(db, ownerId, kind, tags);
-  return [
-    db.delete(feedHashtags).where(eq(feedHashtags.feedId, feedId)),
-    ...tagIds.map(hashtagId => db.insert(feedHashtags).values({ feedId, hashtagId })),
-  ] as const;
-}
-
 export async function prepareTagIds(db: DB, ownerId: number, kind: string, tags: string[]) {
   const scope = kind === 'diary' || kind === 'memo' ? kind : 'blog';
   const names = normalizeTagNames(tags);

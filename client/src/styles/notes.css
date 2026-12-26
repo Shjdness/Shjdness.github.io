@@ -134,3 +134,19 @@ html[data-color-mode] body .site-shell .notes-edit .notes-title input { backgrou
 .note-merge { display:block; margin-block:.65rem; white-space:pre-wrap; }
 .note-merge input { margin-inline-end:.5rem; }
 .notes-reader .notes-draft-status { overflow-wrap:anywhere; }
+
+.notes-workspace .note-file-widget {
+    display:inline-flex; align-items:baseline; text-align:left; gap:.55em; max-width:100%; min-height:2rem;
+    padding:.2em 0; color:var(--accent); background:none; border:0; box-shadow:none; white-space:normal;
+}
+.note-file-widget::before { content:""; width:1.08em; height:1.08em; align-self:center; flex-shrink:0; background:currentColor;
+    mask:url("remixicon/icons/Editor/attachment-2.svg") center/contain no-repeat; }
+.note-file-widget span,.note-file-dialog { overflow-wrap:anywhere; }
+.note-file-widget small { white-space:nowrap; color:var(--ink-muted); font-weight:400; }
+.note-file-widget:is(:focus-visible,:hover) span { text-decoration:underline; text-underline-offset:.22em; }
+.notes-workspace .toc-content .note-file-widget { display:flex; width:fit-content; }
+.note-file-dialog .note-file-widget { display:flex; width:100%; justify-content:flex-start; }
+.note-file-dialog label { display:block; margin-top:.75rem; }
+.note-file-dialog pre { max-height:40dvh; font-size:.93em; padding:.75em 0; overflow:auto; white-space:pre-wrap; }
+.note-file-dialog .notes-markdown-tools { margin-top:.75em; }
+.notes-draft-status { overflow-wrap:anywhere; }

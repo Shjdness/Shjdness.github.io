@@ -3,13 +3,16 @@ import {Compartment,EditorState,RangeSet,type Range} from '@codemirror/state';
 import {Decoration,EditorView,keymap,ViewPlugin,WidgetType,type DecorationSet,type ViewUpdate} from '@codemirror/view';
 import {markdown,markdownLanguage} from '@codemirror/lang-markdown';
 import {syntaxTree} from '@codemirror/language';
-import {defaultKeymap,history,historyKeymap} from '@codemirror/commands';
+import {noteFiles,type NoteFileMatch} from '../../../server/src/utils/note-file';
+import {formatFileBytes} from './note-files';
+import {defaultKeymap,history,historyKeymap,isolateHistory,undo} from '@codemirror/commands';
 import {loadNoteImage} from './note-media';
 
 export type ImageInEditor={src:string;alt:string;from:number;to:number};
-export type PictureEditorHandle={selection:()=>{start:number;end:number};focus:()=>void;select:(start:number,end:number)=>void};
+export type PictureEditorHandle={selection:()=>{start:number;end:number};focus:()=>void;select:(start:number,end:number)=>void;
+    replace:(body:string,from:number,to:number,insert:string)=>boolean;undo:()=>void};
 type Props={value:string;owner:number;token:string;source:boolean;disabled:boolean;onChange:(value:string)=>void;
-    onFile:(file:File)=>void;onUrl:(url:string)=>void;onImage:(image:ImageInEditor)=>void};
+    onFiles:(files:File[])=>void;onAttachment:(file:NoteFileMatch)=>void;onUrl:(url:string)=>void;onImage:(image:ImageInEditor)=>void};
 
 // CodeMirror can reuse a DOM node with a different widget instance.
 const imageResources=new WeakMap<HTMLElement,{controller:AbortController;temporary?:string}>();
@@ -52,6 +55,25 @@ class ImageWidget extends WidgetType {
     }
 }
 
+class FileWidget extends WidgetType {
+    constructor(readonly file:NoteFileMatch,readonly markup:string,readonly open:(file:NoteFileMatch)=>void){super();}
+    eq(other:FileWidget){return this.markup===other.markup;}
+    toDOM(view:EditorView){
+        const button=document.createElement('button');button.type='button';button.className='note-file-widget';
+        button.dataset.noteFile=this.file.id;
+        const label=document.createElement('span'),size=document.createElement('small');
+        label.textContent=this.file.name;size.textContent=formatFileBytes(this.file.bytes);
+        button.append(label,size);
+        button.onclick=()=>{
+            if(view.state.readOnly||!view.contentDOM.contains(button))return;
+            const from=view.posAtDOM(button),to=from+this.markup.length;
+            if(view.state.sliceDoc(from,to)===this.markup)this.open({...this.file,from,to});
+        };
+        return button;
+    }
+    ignoreEvent(){return true;}
+}
+
 class TaskWidget extends WidgetType {
     constructor(readonly done:boolean){super();}
     eq(other:TaskWidget){return this.done===other.done;}
@@ -78,6 +100,14 @@ function pictureExtension(props:React.MutableRefObject<Props>) {
             if(node.name==='TaskMarker'){
                 const done=view.state.sliceDoc(node.from+1,node.from+2)!==' ';
                 ranges.push(Decoration.replace({widget:new TaskWidget(done)}).range(node.from,node.to));
+                return false;
+            }
+            if(node.name==='Link'){
+                const markup=view.state.sliceDoc(node.from,node.to);
+                const file=noteFiles(markup)[0];
+                if(!file||file.from||file.to!==markup.length)return;
+                const widget=new FileWidget(file,markup,value=>props.current.onAttachment(value));
+                ranges.push(Decoration.replace({widget}).range(node.from,node.to));
                 return false;
             }
             if(node.name!=='Image')return;
@@ -111,14 +141,26 @@ export const PictureEditor=forwardRef<PictureEditorHandle,Props>(function Pictur
     useImperativeHandle(ref,()=>({
         selection(){const range=editor.current?.state.selection.main;return {start:range?.from??latest.current.value.length,end:range?.to??latest.current.value.length};},
         focus(){editor.current?.focus();},
+        undo(){const view=editor.current;if(view&&!view.state.readOnly){undo(view);view.focus();}},
+        replace(body,from,to,insert){
+            const view=editor.current;
+            if(!view||view.state.doc.toString()!==body||body.length+insert.length-(to-from)>1_000_000)return false;
+            view.dispatch({changes:{from,to,insert},selection:{anchor:from+insert.length},
+                annotations:isolateHistory.of('full'),scrollIntoView:true,userEvent:'input'});
+            view.focus();
+            return true;
+        },
         select(start,end){const view=editor.current;if(!view)return;const length=view.state.doc.length;
             view.dispatch({selection:{anchor:Math.min(start,length),head:Math.min(end,length)},scrollIntoView:true});},
     }),[]);
     useEffect(()=>{
         if(!host.current)return;
         const handleFile=(transfer:DataTransfer|null)=>{
-            const file=Array.from(transfer?.files??[]).find(item=>item.type.startsWith('image/'));
-            if(file&&!latest.current.disabled){latest.current.onFile(file);return true;}
+            const files=Array.from(transfer?.files??[]);
+            if(files.length){
+                if(!latest.current.disabled)latest.current.onFiles(files);
+                return true;
+            }
             return false;
         };
         const view=new EditorView({parent:host.current,state:EditorState.create({doc:latest.current.value,extensions:[
@@ -137,7 +179,8 @@ export const PictureEditor=forwardRef<PictureEditorHandle,Props>(function Pictur
                     return false;
                 },
                 drop(event,view){
-                    if(!latest.current.disabled&&Array.from(event.dataTransfer?.files??[]).some(file=>file.type.startsWith('image/'))){
+                    if(event.dataTransfer?.files.length){
+                        if(latest.current.disabled)return true;
                         const pos=view.posAtCoords({x:event.clientX,y:event.clientY});
                         if(pos!==null)view.dispatch({selection:{anchor:pos}});
                         return handleFile(event.dataTransfer);

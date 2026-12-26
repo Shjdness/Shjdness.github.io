@@ -7,6 +7,7 @@ import { reserveBackgroundWrites,WriteBudgetError,isD1QuotaError } from '../util
 import { createPostWithTags, findPostCreate, NEXT_FEED_ID_SQL, postRequestHash } from '../utils/post-create';
 import { normalizeTagNames, prepareTagIds } from './tag';
 import { backupNotesScope, isArticleKind, noteColumns, tagsSql, shanghaiDay, type PrivateNote } from './notes';
+import {archiveOriginals,backupFiles,OriginalError,recoverOriginals} from './note-file-backup';
 
 const maxRows = 3000;
 const maxPlain = 8 * 1024 * 1024;
@@ -39,6 +40,12 @@ async function backupKey(env:Env, label:string, purpose:'encrypt'|'digest') {
         false, purpose==='encrypt'?['encrypt','decrypt']:['sign']);
 }
 
+async function attachmentVault(env:Env,uid:number){
+    // Rotating the backup secret must neither reuse nor overwrite older ciphertext.
+    const namespace=hex(await crypto.subtle.sign('HMAC',await backupKey(env,'attachments-namespace:'+uid,'digest'),encoder.encode('vault-v1')));
+    return {key:await backupKey(env,'attachments:'+uid,'encrypt'),prefix:'notes-backup/v1/'+uid+'/attachments/'+namespace+'/'};
+}
+
 async function snapshot(env:Env, uid:number) {
     // One SQLite statement. The guard and selected rows see the same snapshot.
     const result = await env.DB.prepare(`WITH guard AS (
@@ -69,18 +76,20 @@ async function setting(env:Env, uid:number) {
     return (await env.DB.prepare("SELECT value FROM info WHERE key=?").bind(settingsKey(uid)).first<string>('value')) === '1';
 }
 
-type BackupInfo = {id:string; filename:string; capturedAt:string; diary:number; memo:number; articleDrafts:number; drafts:number; bytes:number};
+type BackupInfo = {id:string; filename:string; capturedAt:string; diary:number; memo:number; articleDrafts:number; drafts:number; bytes:number; files:number};
 function metadata(id:string, size:number, values?:Record<string,string>): BackupInfo | undefined {
     const capturedAt=values?.capturedAt;
     const numbers=['diary','memo','drafts','bytes'].map(name=>Number(values?.[name]));
     const articleDrafts=Number(values?.articleDrafts ?? 0);
+    const files=Number(values?.files??0);
     const total=numbers[0]+numbers[1]+articleDrafts;
     if (!capturedAt || !Number.isFinite(Date.parse(capturedAt)) || !numbers.every(n=>Number.isSafeInteger(n)&&n>=0)
         || !Number.isSafeInteger(articleDrafts) || articleDrafts<0 || total>maxRows || numbers[3]>size || numbers[2]>total || articleDrafts>numbers[2]) return;
-    return { id,filename:nameOf(capturedAt,id),capturedAt,diary:numbers[0],memo:numbers[1],articleDrafts,drafts:numbers[2],bytes:numbers[3] };
+    if(!Number.isSafeInteger(files)||files<0)return;
+    return { id,filename:nameOf(capturedAt,id),capturedAt,diary:numbers[0],memo:numbers[1],articleDrafts,drafts:numbers[2],bytes:numbers[3],files };
 }
 
-type BackupFailure='capacity'|'budget'|'unavailable';
+type BackupFailure='capacity'|'budget'|'unavailable'|'attachment';
 async function reportOutcome(env:Env,uid:number,failure:BackupFailure|null) {
     const at=Date.now();
     const patch=JSON.stringify({at,failure,...(!failure?{successAt:at}:{})});
@@ -99,6 +108,10 @@ async function saveBackup(env:Env, uid:number, now:Date, automatic:boolean) {
         if(result.state==='ready'||result.state==='too-large')await reportOutcome(env,uid,result.state==='ready'?null:'capacity');
         return result;
     }catch(error){
+        if(error instanceof OriginalError){
+            await reportOutcome(env,uid,'attachment');
+            return {state:'attachment-error' as const,fileName:error.fileName};
+        }
         await reportOutcome(env,uid,error instanceof WriteBudgetError||isD1QuotaError(error)?'budget':'unavailable');
         throw error;
     }
@@ -107,6 +120,8 @@ async function saveBackup(env:Env, uid:number, now:Date, automatic:boolean) {
 async function writeBackup(env:Env, uid:number, now:Date, automatic:boolean) {
     const copy=await snapshot(env,uid);
     if (!copy) return {state:'too-large' as const};
+    const files=backupFiles(copy.rows);
+    if(files.length)await archiveOriginals(env,uid,files,await attachmentVault(env,uid));
     if (automatic && (await env.DB.prepare('SELECT value FROM info WHERE key=?').bind(digestKey(uid)).first<string>('value'))===copy.hash)
         return {state:'unchanged' as const};
     const id = `${shanghaiDay(now.getTime())}.${copy.hash}`;
@@ -130,7 +145,7 @@ async function writeBackup(env:Env, uid:number, now:Date, automatic:boolean) {
         object = await bucket.put(key,packet,{
             onlyIf:{etagDoesNotMatch:'*'},
             customMetadata:{ capturedAt,diary:String(diary),memo:String(copy.rows.length-diary-articleDrafts),articleDrafts:String(articleDrafts),
-                drafts:String(copy.rows.filter(note=>note.draft).length),bytes:String(book.length) },
+                drafts:String(copy.rows.filter(note=>note.draft).length),bytes:String(book.length),files:String(files.length) },
         }) ?? await bucket.head(key);
     }
     const info = object && metadata(id,object.size,object.customMetadata);
@@ -183,7 +198,7 @@ async function compare(env:Env, uid:number, rows:PrivateNote[]) {
     const presentIds=new Set(present.map(row=>row.id));
     return rows.map(note=>{
         const existing=owned.get(note.id);
-        return {id:note.id,title:note.title??'未命名笔记',kind:note.kind,state:existing&&equalNote(existing,note)?'same' as const
+        return {id:note.id,title:note.title??'未命名笔记',kind:note.kind,files:backupFiles([note]).length,state:existing&&equalNote(existing,note)?'same' as const
             :presentIds.has(note.id)?'conflict' as const:'missing' as const};
     });
 }
@@ -201,6 +216,7 @@ export async function runScheduledNoteBackup(env:Env, scheduledTime:number) {
     if (!claim) return;
     const result=await saveBackup(env,user.id,new Date(),true);
     if (result.state==='too-large') throw new Error('Notes backup capacity exceeded');
+    if (result.state==='attachment-error') throw new Error('Note attachment backup unavailable');
 }
 
 export function NotesBackupService() {
@@ -214,7 +230,7 @@ export function NotesBackupService() {
             const status=flags?.health?JSON.parse(flags.health):{};
             return {available:Boolean(configured(env)),paused:env.NOTES_BACKUPS_PAUSED==='true',automatic:flags?.automatic==='1',
                 successAt:Number.isSafeInteger(status.successAt)?status.successAt:undefined,
-                failure:['capacity','budget','unavailable'].includes(status.failure)?status.failure as BackupFailure:undefined};
+                failure:['capacity','budget','unavailable','attachment'].includes(status.failure)?status.failure as BackupFailure:undefined};
         })
         .post('/settings',async ({uid,admin,set,body})=>{
             if(!uid||!admin){set.status=403;return;}
@@ -263,6 +279,14 @@ export function NotesBackupService() {
             if(!backup){set.status=404;return;}
             const selected=backup.rows.filter(note=>body.ids.includes(note.id));
             const statuses=await compare(env,uid,selected);
+            const files=backupFiles(selected.filter((_,i)=>statuses[i].state!=='conflict'||body.copyConflicts));
+            // Repair originals before creating any note, including when only the original was lost.
+            if(files.length)try{
+                await recoverOriginals(env,uid,files,await attachmentVault(env,uid));
+            }catch(error){
+                if(error instanceof OriginalError)return {state:'attachment-error' as const,fileName:error.fileName};
+                throw error;
+            }
             const restored:number[]=[];
             const copies:Array<{sourceId:number;id:number}>=[];
             for(const note of selected){
@@ -296,7 +320,7 @@ export function NotesBackupService() {
                     if (copy || !(await compare(env,uid,[note])).some(row=>row.state!=='missing')) throw error;
                 }
             }
-            return {restored,copies,notes:await compare(env,uid,selected)};
+            return {restored,copies,notes:await compare(env,uid,selected),files:files.length};
         },{params:t.Object({id:t.String({pattern:idPattern})}),body:t.Object({
             ids:t.Array(t.Integer({minimum:1,maximum:Number.MAX_SAFE_INTEGER}),{minItems:1,maxItems:20}),
             copyConflicts:t.Optional(t.Boolean()),

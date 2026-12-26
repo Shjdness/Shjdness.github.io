@@ -6,6 +6,7 @@ import { FeedService } from './services/feed';
 import { SEOService } from './services/seo';
 import { StorageService } from './services/storage';
 import { MediaService } from './services/media';
+import { NoteFilesService } from './services/note-files';
 import { TagService } from './services/tag';
 import { UserService } from './services/user';
 import { ConfigService } from './services/config';
@@ -34,7 +35,7 @@ export const app = () => new Elysia({ aot: false })
         const ip=request.headers.get('cf-connecting-ip') || 'unknown';
         if(!allowBurst(ip)) {set.status=429;set.headers['Retry-After']='60';return '请求过于频繁，请稍后重试';}
         if(Number(request.headers.get('content-length')||0)>6*1024*1024) {set.status=413;return 'Request body is too large';}
-        if(request.method==='POST'&&['/storage','/media'].includes(new URL(request.url).pathname.replace(/\/$/,''))) {
+        if(request.method==='POST'&&['/storage','/media','/note-files'].includes(new URL(request.url).pathname.replace(/\/$/,''))) {
             const identity=await authenticate(request,getDB(),getEnv());
             if(!identity.writer) {set.status=401;return 'Unauthorized';}
         }
@@ -60,6 +61,7 @@ export const app = () => new Elysia({ aot: false })
     .use(TagService())
     .use(StorageService())
     .use(MediaService())
+    .use(NoteFilesService())
     .use(SEOService())
     .use(ConfigService())
     .use(LifeService())
@@ -72,7 +74,11 @@ export const app = () => new Elysia({ aot: false })
     .use(LifeCheckinsService())
     .use(NotesService())
     .use(NotesBackupService())
-    .get('/notes-capabilities',()=>({workspace:1,backup:1,articleWorkspace:1,collections:1,saveCompatibility:1,monthSearch:1,privateSearch:1}))
+    .get('/notes-capabilities',async()=>{
+        const env=getEnv();
+        const files=env.NOTES_BACKUPS&&await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='note_files'").first();
+        return {workspace:1,backup:1,articleWorkspace:1,collections:1,saveCompatibility:1,monthSearch:1,privateSearch:1,noteFiles:files?1:0};
+    })
     .get('/media-capabilities',async()=>{
         const env=getEnv();
         const schema=await env.DB.prepare("SELECT count(*) AS total FROM sqlite_master WHERE type='table' AND name IN ('note_media','note_media_refs')").first<{total:number}>();

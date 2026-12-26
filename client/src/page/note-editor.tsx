@@ -4,8 +4,11 @@ import { useContext, useDeferredValue, useEffect, useRef, useState } from 'react
 import { getCookie } from 'typescript-cookie';
 import { Link} from 'wouter';
 import {lazy,Suspense} from 'react';
+import {hasFileReference,noteFiles,replaceFileRefs,validFileReferences,type NoteFileMatch} from '../../../server/src/utils/note-file';
+import {NoteFileError} from './note-files';
+import {useAttachments} from './note-attachments';
 const Preview=lazy(()=>import('./note-preview'));
-function NoteMarkdown(props:{content:string;owner:number;token:string}){
+function NoteMarkdown(props:{content:string;owner:number;token:string;onFile?:(file:NoteFileMatch)=>void}){
     return <Suspense fallback={<p role="status">正在排版…</p>}><Preview {...props}/></Suspense>;
 }
 import { ArticleImage } from '../components/article-image';
@@ -227,6 +230,9 @@ export default function NoteEditor({ owner, token, id, defaultKind, defaultDraft
         if(!isArticle(form.kind))form.draft=false;
         if(form.kind==='diary'&&!form.title.trim())form.title=diaryTitle(form.day);
         if (!form.content.trim()) {setStatus('请输入正文。');return;}
+        if(!validFileReferences(form.content)||isArticle(form.kind)&&hasFileReference(form.content)){
+            setStatus('请检查私人附件。仅备忘录和日记可以引用完整的附件。');return;
+        }
         if(noteImageIds(form.content).length>maxNoteImages){setStatus(`每篇最多 ${maxNoteImages} 张图片库图片。`);return;}
         if (form.tags.includes(collectionPrefix+planCollection)) {
             const window=readWindow(form.summary);
@@ -275,7 +281,7 @@ export default function NoteEditor({ owner, token, id, defaultKind, defaultDraft
                 }
                 if(!cloud||!await write(local))return;
                 await store.current!.snapshot(privateCopy(cloud),'保存前');
-                await updateNote({owner,token,isActive},id,form,local.revision);
+                await updateNote({owner,token,isActive},id,form,local.revision,cloud.content);
                 const saved = await fetchNote().catch(()=>undefined);
                 if(!saved){if(isActive()){setCloudUnread(true);setStatus('已上传 · 暂未取得最新版本。');}return;}
                 if (getCookie('token')!==token || !loaded.current) return;
@@ -303,7 +309,7 @@ export default function NoteEditor({ owner, token, id, defaultKind, defaultDraft
                     }
                     setStatus('云端有其他版本，本机修改已保留。请先对照云端。');
                 }
-            } else setStatus(notesError(error)+' 本机内容已保留。');
+            } else setStatus((error instanceof NoteFileError?error.message:notesError(error))+' 本机内容已保留。');
         } finally { if(loaded.current)setBusy(false); }
     };
     const publish = async () => {
@@ -340,7 +346,11 @@ export default function NoteEditor({ owner, token, id, defaultKind, defaultDraft
         if (!source || !isActive() || isArticle(source.kind) || !source.content.trim()) return;
         try {
             // Inline media is left in the original note. The copied body is reviewed before publication.
-            const content=source.content.replace(/!\[[^\]\n]*\]\([^\n]*?\)/g,'');
+            const count=noteFiles(source.content).length;
+            const stripped=replaceFileRefs(source.content,()=>'');
+            if(hasFileReference(stripped)){setStatus('请先核对正文中的私人附件引用。');return;}
+            if(count&&!window.confirm('文章副本将排除 '+count+' 处私人附件和文件名，原笔记不变。继续复制？'))return;
+            const content=stripped.replace(/!\[[^\]\n]*\]\([^\n]*?\)/g,'');
             const copy=await addLocalCopy(owner,{...initialForm('article',true),title:source.title,content});
             if(isActive())onCopy(copy);
         } catch {if(isActive())setStatus('无法保存文章副本，原笔记已保留。');}
@@ -427,7 +437,7 @@ export default function NoteEditor({ owner, token, id, defaultKind, defaultDraft
             await store.current!.snapshot(privateCopy(cloud),'删除前');
             if(localRef.current)await store.current!.snapshot(localRef.current,'移除前');
             if(!isActive())return;
-            const result=await notesRequest<{deleted:true}>(token,'/'+cloud.id,{method:'DELETE',body:JSON.stringify({revision:cloud.revision})});
+            const result=await notesRequest<{deleted:true}>(token,'/'+cloud.id,{method:'DELETE',body:JSON.stringify({revision:cloud.revision,...(hasFileReference(cloud.content)?{fileVersion:1}:{})})});
             if (!isActive()) return;
             if(!result?.deleted)throw Error('未确认删除');
             await finish();
@@ -468,11 +478,14 @@ export default function NoteEditor({ owner, token, id, defaultKind, defaultDraft
     const sourceId=activeTags?.find(tag=>/^后日谈关联-[1-9]\d{0,14}$/.test(tag))?.slice(followupTag('').length);
     const sourcePath=sourceId&&'/blog/notes?id='+sourceId;
     const body=editing?local?.form.content:cloud?.content;
+    const attachments=useAttachments({owner,token,body:body??'',editing,privateNote:!!local&&!isArticle(local.form.kind),
+        busy,editor,active:isActive,setBusy,setStatus});
     return <>
         {(status||editing)&&<div className="notes-draft-status" role="status">{storageFailed
             ? <><span role="alert">本机未能保存，请保留页面。</span><button type="button" disabled={busy} onClick={()=>{if(localRef.current)change(localRef.current);}}>重试</button></>
             :branched?'另一页已修改本机稿。当前内容已在历史中保留。':status}
             {storageFailed&&local&&<RescueActions draft={local} allowLeave={()=>setMayLeave(true)}/>}
+            {attachments.pending>0&&<span> 还有 {attachments.pending} 份附件待上传。</span>}
             {pendingImages>0&&<span> 还有 {pendingImages} 张原图待上传。</span>}
             {imageWarning&&<span role="alert"> {imageWarning}</span>}
             {branched&&local&&<button type="button" onClick={()=>void copyBranch()}>另存为私人副本</button>}
@@ -571,14 +584,15 @@ export default function NoteEditor({ owner, token, id, defaultKind, defaultDraft
                         }).catch(error=>{if(isActive())setStatus(notesError(error));});
                     }}>{planWindow?.period==='quarter'?'关联月度计划':isPlan?'关联证据笔记':'关联笔记'}</button>}
                     <button type="button" onClick={()=>setPicker(imagePosition())}>插入图片</button>
+                    {attachments.tools}
                     <button type="button" aria-pressed={sourceMode} onClick={()=>setSourceMode(value=>!value)}>Markdown 源码</button>
                 </div>}
                 <div className={`notes-document${mode==='split'?' notes-document-split':''}`}>
                     <div hidden={mode==='preview'}>正文<Suspense fallback={<p role="status">正在加载编辑器…</p>}><PictureEditor ref={editor} owner={owner} token={token} source={sourceMode} disabled={busy}
                         value={local.form.content} onChange={content=>{const current=localRef.current;if(current)change({...current,form:{...current.form,content}});}}
-                        onFile={file=>void selectImageFile(file)} onUrl={url=>selectImage(url,'图片')}
+                        onFiles={files=>void attachments.add(files)} onAttachment={attachments.open} onUrl={url=>selectImage(url,'图片')}
                         onImage={image=>{const current=localRef.current;if(!busy&&current){setDescription(image.alt);setSelectedImage({image,body:current.form.content});}}}/></Suspense></div>
-                    {mode!=='edit'&&<section className="notes-document-preview" aria-label="正文预览"><NoteMarkdown content={mode==='split'?previewBody:local.form.content} owner={owner} token={token} /></section>}
+                    {mode!=='edit'&&<section className="notes-document-preview" aria-label="正文预览"><NoteMarkdown content={mode==='split'?previewBody:local.form.content} owner={owner} token={token} onFile={attachments.read} /></section>}
                 </div>
                 {todoOptions&&<label>已有待办<select value="" onChange={event=>{
                     const todo=todoOptions.find(item=>String(item.id)===event.target.value);
@@ -602,7 +616,7 @@ export default function NoteEditor({ owner, token, id, defaultKind, defaultDraft
             </fieldset>
         </form> : cloud ? <><header className="notes-detail-head">
             <div><h2>{cloud.title}</h2><small>{isPlan&&planWindow?`${planTags[planWindow.period]} · ${planWindow.start} 至 ${planWindow.end}`:`${cloud.day} · ${noteKindLabels[cloud.kind]}`}{isArticle(cloud.kind)?cloud.draft?' · 未发布':' · 已发布':''}</small></div>
-            <div><button onClick={()=>editCloud()}>继续编辑</button><button disabled={busy} type="button" onClick={()=>setConfirmDelete('cloud')}>删除</button>
+            <div><button onClick={()=>editCloud()}>继续编辑</button>{attachments.directory}<button disabled={busy} type="button" onClick={()=>setConfirmDelete('cloud')}>删除</button>
             {isPlan&&nextAction(cloud.content)&&<Link href={`/life/todos?plan=${cloud.id}`}>安排下一步</Link>}
             {!isPlan&&!isArticle(cloud.kind)&&<button type="button" onClick={()=>void copyAsArticle()}>复制为文章</button>}
             {isArticle(cloud.kind)&&!cloud.draft&&<Link href={`/blog/feed/${cloud.id}`}>查看公开文章</Link>}</div>
@@ -612,9 +626,10 @@ export default function NoteEditor({ owner, token, id, defaultKind, defaultDraft
             <Link href={`/life/plans?period=month&id=${month.id}`}>{month.title}</Link>
             {' · '}{milestones(month.content).done} / {milestones(month.content).total} 项完成
         </li>)}</ul>}
-        <NoteMarkdown content={cloud.content} owner={owner} token={token} />
+        <NoteMarkdown content={cloud.content} owner={owner} token={token} onFile={attachments.read} />
         {!isPlan&&<RelatedNotes source={cloud} rows={relatedNotes}/>}
         </> : !status && <p role="status">正在打开笔记…</p>}
+        {attachments.dialogs}
         {picker&&<ImageLibrary owner={owner} token={token} onClose={()=>setPicker(undefined)} onSelect={selectImage} onFile={file=>void selectImageFile(file)} />}
         {selectedImage&&<dialog ref={imageDialog} className="notes-publish-dialog note-image-dialog" aria-label="图片选项" onClose={()=>setSelectedImage(undefined)}>
             <h2>图片选项</h2>

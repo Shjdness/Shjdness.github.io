@@ -15,7 +15,7 @@ import {ArticleImage} from "./article-image";
 
 const MarkdownSource=React.createContext('');
 
-export function Markdown({content,owner,token}:{content:string;owner?:number;token?:string}) {
+export function Markdown({content,owner,token,renderFile}:{content:string;owner?:number;token?:string;renderFile?:(href:string)=>React.ReactNode}) {
   const colorMode = useColorMode();
   const [index, setIndex] = React.useState(-1);
   const slides = useRef<SlideImage[]>();
@@ -143,7 +143,8 @@ export function Markdown({content,owner,token}:{content:string;owner?:number;tok
             </li>
           );
         },
-        a({ children, ...props }) {
+        a({ children, node, ...props }) {
+          if(props.href?.startsWith('/note-files/'))return <>{renderFile?.(props.href)??'私人附件'}</>;
           return (
             <a
               className="text-[#0686c8] dark:text-[#2590f1] hover:underline"
@@ -264,7 +265,7 @@ export function Markdown({content,owner,token}:{content:string;owner?:number;tok
         div({ children, node, ...props }) {
           return <div {...props}>{children}</div>;
         },
-  }),[owner,token,colorMode]);
+  }),[owner,token,colorMode,renderFile]);
 
   const Content=useMemo(()=>(
     <MarkdownSource.Provider value={content}>

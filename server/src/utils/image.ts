@@ -13,7 +13,7 @@ export function normalizeImageUrl(source:string|undefined,assetOrigin?:string,le
     try {
         if(source.startsWith('/')&&!source.startsWith('//')) {
             const path=new URL(source,'https://relative.invalid').pathname;
-            return /^\/(?:notes(?:-backups)?|blog\/notes|life|private-media|storage)(?:\/|$)/.test(path)?undefined:source;
+            return /^\/(?:notes(?:-backups)?|blog\/notes|life|private-media|storage|note-files)(?:\/|$)/.test(path)?undefined:source;
         }
         const url=new URL(source);
         if((url.protocol!=='https:'&&url.protocol!=='http:')||url.username||url.password)return;

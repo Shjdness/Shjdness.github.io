@@ -9,6 +9,7 @@ import { Config } from "../utils/config";
 import { getDB, getEnv } from "../utils/di";
 import { notify } from "../utils/webhook";
 import { canReadFeed, isPrivateFeed } from "../utils/feed-permissions";
+import { hasFileReference } from "../utils/note-file";
 
 export function CommentService() {
     const db: DB = getDB();
@@ -41,9 +42,9 @@ export function CommentService() {
                         set.status = 401;
                         return 'Unauthorized';
                     }
-                    if (!content) {
+                    if (!content || hasFileReference(content)) {
                         set.status = 400;
-                        return 'Content is required';
+                        return 'Invalid comment';
                     }
                     const feedId = parseInt(feed);
                     const userId = uid;

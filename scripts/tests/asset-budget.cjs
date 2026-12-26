@@ -46,7 +46,7 @@ for(const [file,integrity] of Object.entries(assets)){
   const bytes=read(file.slice(1));
   assert.equal(integrity,'sha256-'+createHash('sha256').update(bytes).digest('base64'),file);
 }
-for(const route of ['index.html','notes','note-editor','note-image-editor','note-preview','notes-backup','media-backup','life','backup','rss']){
+for(const route of ['index.html','notes','note-editor','note-image-editor','note-file-library','note-preview','notes-backup','media-backup','life','backup','rss']){
   for(const file of files(route))assert(assets['/'+file],'Missing offline file '+file);
 }
 const avatars=['avatar','guest-avatar'];

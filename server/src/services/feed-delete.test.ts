@@ -12,6 +12,7 @@ vi.mock('../utils/post-create',async importOriginal=>({
   deletePostWithReceipts:async(...args:unknown[])=>{state.remove(...args);return state.deleted;},
 }));
 beforeEach(()=>{state.uid=1;state.writer=true;state.admin=false;state.deleted=true;state.remove.mockClear();state.invalidate.mockClear();});
+const fileGuard={sql:"instr(content,'/note-files/')=0",params:[]};
 const request=(query='')=>FeedService().handle(new Request('http://local.test/feed/8'+query,{method:'DELETE'}));
 
 it('accepts the optional draft guard, returns conflict without invalidating cache, and keeps legacy delete compatible',async()=>{
@@ -19,13 +20,13 @@ it('accepts the optional draft guard, returns conflict without invalidating cach
   const conflict=await request('?draftOnly=1');
   expect(conflict.status).toBe(409);
   expect(await conflict.text()).toContain('草稿状态已变化');
-  expect(state.remove.mock.calls[0].slice(1)).toEqual([1,8,true]);
+  expect(state.remove.mock.calls[0].slice(1)).toEqual([1,8,true,fileGuard]);
   expect(state.invalidate).not.toHaveBeenCalled();
   state.deleted=true;
   expect((await request('?draftOnly=1')).status).toBe(200);
   expect(state.invalidate).toHaveBeenCalled();
   expect((await request()).status).toBe(200);
-  expect(state.remove.mock.calls[2].slice(1)).toEqual([1,8,false]);
+  expect(state.remove.mock.calls[2].slice(1)).toEqual([1,8,false,fileGuard]);
   expect((await request('?draftOnly=0')).status).toBe(422);
   expect(state.remove).toHaveBeenCalledTimes(3);
 });
@@ -39,5 +40,5 @@ it('retains owner, trusted-writer and administrator authorization before conditi
   expect(state.remove).not.toHaveBeenCalled();
   state.uid=2;state.admin=true;
   expect((await request('?draftOnly=1')).status).toBe(200);
-  expect(state.remove.mock.calls[0].slice(1)).toEqual([1,8,true]);
+  expect(state.remove.mock.calls[0].slice(1)).toEqual([1,8,true,fileGuard]);
 });

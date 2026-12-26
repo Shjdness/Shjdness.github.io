@@ -1,21 +1,23 @@
-import {useContext,useEffect,useRef,useState} from 'react';
+import {useContext,useEffect,useMemo,useRef,useState} from 'react';
 import {getCookie} from 'typescript-cookie';
 import {Link} from 'wouter';
 import {ProfileContext} from '../state/profile';
 import {accountIdFromToken} from '../data/local-first';
-import {decodeRescue,encodeRescue,rescueSource,restoreRescue,type Rescue} from './note-rescue';
+import {absentOriginals,decodeRescue,encodeRescue,rescueSource,restoreRescue,type Rescue} from './note-rescue';
 import '../styles/backup.css';
 
-type Counts={drafts:number;history:number;images:number;queue:number};
-function counts({drafts,history,images,queue}:Rescue['manifest']):Counts{
-  return {drafts:drafts.length,history:history.length,images:images.length,queue:queue.length};
+type Counts={drafts:number;history:number;images:number;queue:number;files:number;absent:string[]};
+function counts(data:Rescue['manifest']):Counts{
+  const {drafts,history,images,queue,documents=[]}=data;
+  return {drafts:drafts.length,history:history.length,images:images.length,queue:queue.length,files:documents.length,absent:absentOriginals(data,documents)};
 }
 function describe(row:Counts){
-  return '本机稿 '+row.drafts+' 份 · 历史 '+row.history+' 份 · 待传原图 '+row.images+' 张 · 离线操作 '+row.queue+' 条';
+  return '本机稿 '+row.drafts+' 份 · 历史 '+row.history+' 份 · 待传原图 '+row.images+' 张 · 离线操作 '+row.queue+' 条'
+    +(row.files?' · 附件 '+row.files+' 份':'')+(row.absent.length?'。另有 '+row.absent.length+' 份仅保留引用，原件需从云端取得。':'');
 }
 async function read(owner:number){
-  const {files,data}=await rescueSource(owner);
-  return {drafts:data.drafts.length,history:data.history.length,images:files.length,queue:data.queue.length};
+  const {files,data,documents}=await rescueSource(owner);
+  return {drafts:data.drafts.length,history:data.history.length,images:files.length,queue:data.queue.length,files:documents.length,absent:absentOriginals(data,documents)};
 }
 
 export default function RescuePanel({token,onRestored}:{token:string;onRestored?:()=>void}){
@@ -24,6 +26,7 @@ export default function RescuePanel({token,onRestored}:{token:string;onRestored?
   const [password,setPassword]=useState(''),[repeat,setRepeat]=useState('');
   const [message,tell]=useState(''),[busy,setBusy]=useState(false);
   const [preview,setPreview]=useState<Rescue>(),[download,setDownload]=useState<string>();
+  const details=useMemo(()=>preview&&counts(preview.manifest),[preview]);
   const active=useRef(false),runId=useRef(0);
   useEffect(()=>{
     active.current=true;
@@ -44,10 +47,10 @@ export default function RescuePanel({token,onRestored}:{token:string;onRestored?
   };
   const save=()=>run(async()=>{
     if(password.length<12||password!==repeat)throw Error('请使用至少 12 位的口令，两次输入须一致。');
-    const {files,data}=await rescueSource(owner);
+    const {files,data,documents}=await rescueSource(owner);
     guard();
-    if(!files.length&&!data.drafts.length&&!data.history.length&&!data.queue.length)throw Error('暂时没有可导出的本机记录。');
-    const file=await encodeRescue(owner,data,files,password);
+    if(!files.length&&!documents.length&&!data.drafts.length&&!data.history.length&&!data.queue.length)throw Error('暂时没有可导出的本机记录。');
+    const file=await encodeRescue(owner,data,files,password,documents);
     guard();
     const rescue=await decodeRescue(file,owner,password);
     guard();
@@ -70,11 +73,12 @@ export default function RescuePanel({token,onRestored}:{token:string;onRestored?
   });
   return <section className="backup-guide" aria-label="备份范围与本机救援">
     <p>{summary?describe(summary):message||'正在核对本机记录…'}</p>
-    <p>{profile.role==='owner'&&(onRestored?'云备份只含已同步笔记和未发布文稿。':<><Link href="/blog/notes/?panel=backup">云备份</Link>保留已同步笔记和未发布文稿。</>)}
+    <p>{profile.role==='owner'&&<>{onRestored?'云备份':<Link href="/blog/notes/?panel=backup">云备份</Link>}保留已同步的笔记、文稿草稿和笔记引用的附件原件。</>}
       {onRestored?<Link href="/life/data">Life 加密导出</Link>:'Life 加密导出'}含已发布文章与日程。云端原图需另存分卷。</p>
     <details onToggle={event=>{if(!event.currentTarget.open&&!busy){setPassword('');setRepeat('');setPreview(undefined);setDownload(undefined);tell('');}}}>
       <summary>本机救援 · 加密导出与恢复</summary>
-      <p>仅限当前账号已保存在此浏览器的上述四项。不含云端内容、旧版未归属记录、生活复盘草稿和未写入的改动。单份上限 96 MB，忘记口令无法恢复。</p>
+      <p>仅限当前账号在此浏览器保存的记录。优先保留待传附件，余量用于本机稿和历史引用的已同步附件。不含仅在云端的原件、旧版未归属记录、生活复盘草稿和未写入的改动。单份上限 96 MB，忘记口令无法恢复。</p>
+      {!!summary?.absent.length&&<p>仅有引用，未含原件　{summary.absent.join('、')}</p>}
       <label>救援口令（至少 12 位）<input type="password" autoComplete="new-password" disabled={busy} value={password} onChange={event=>setPassword(event.target.value)}/></label>
       <label>再次输入导出口令<input type="password" autoComplete="new-password" disabled={busy} value={repeat} onChange={event=>setRepeat(event.target.value)}/></label>
       <button type="button" disabled={busy} onClick={()=>void save()}>生成本机救援文件</button>
@@ -83,8 +87,9 @@ export default function RescuePanel({token,onRestored}:{token:string;onRestored?
         const file=event.target.files?.[0];event.target.value='';if(file)void check(file);
       }}/></label>
       {message&&<p role="status">{message}</p>}
-      {preview&&<>
-        <p>{new Date(preview.manifest.created).toLocaleString('zh-CN')} · {describe(counts(preview.manifest))}</p>
+      {preview&&details&&<>
+        <p>{new Date(preview.manifest.created).toLocaleString('zh-CN')} · {describe(details)}</p>
+        {!!details.absent.length&&<p>救援文件未包含　{details.absent.join('、')}</p>}
         <p>恢复为新的私人稿件，不覆盖现有内容。离线操作将转为备忘录，需手动核对，不会自动执行。</p>
         <button type="button" disabled={busy} onClick={()=>void restore()}>恢复为本机副本</button>
         <button type="button" onClick={()=>{setPreview(undefined);tell('');}}>取消</button>

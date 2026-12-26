@@ -18,6 +18,7 @@ import {noteKindLabels,type NoteSummary,type Result} from './note-types';
 import {validDraftId} from './note-drafts';
 import {OfflineReady} from '../components/offline-ready';
 import {NoteHistory} from './note-recovery';
+const FileLibrary=lazy(()=>import('./note-file-library'));
 const BackupControls=lazy(()=>import('./notes-backup').then(m=>({default:m.BackupControls})));
 const NoteEditor=lazy(()=>import('./note-editor'));
 
@@ -54,6 +55,7 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
     const [terms, setTerms] = useState('');
     const [search, setSearch] = useState('');
     const month=validMonth.test(query.get('month')??'')?query.get('month')!:'';
+    const [showFiles,setShowFiles]=useState(false);
     const articleView=view==='articles';
     const articleStatus=articleView&&(query.get('status')==='published'||query.get('status')==='unpublished')?query.get('status')!:'';
     const [tag, setTag] = useState('');
@@ -205,6 +207,7 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
         <header className="notes-toolbar"><h1>{isPlans?'周期计划':'笔记'}</h1><div>
             {active && <button className="notes-return" onClick={returnToList}>返回列表</button>}
             {active&&<button aria-pressed={focused} onClick={()=>setFocused(value=>!value)} className="notes-focus">{focused?'退出专注':'专注模式'}</button>}
+            {!isPlans&&!articleView&&!active&&<button type="button" onClick={()=>setShowFiles(true)}>全部文件</button>}
             <NoteHistory owner={owner} openCopy={navigate} />
             {!isPlans&&(view==='diary'||view==='memo')?<button type="button" data-leave-draft onClick={()=>group?currentGroupNew():openNew(view)}>新建{noteKindLabels[view]}</button>:<details className="notes-new" onClick={e=>{
                 if((e.target as Element).closest('button,a'))e.currentTarget.open=false;
@@ -218,6 +221,9 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
                 <button type="button" onClick={()=>openNew('article')}>写文章</button>
             </>}</div></details>}
         </div></header>
+        {showFiles&&<Suspense fallback={<p role="status">正在打开文件库…</p>}>
+            <FileLibrary owner={owner} token={token} onClose={()=>setShowFiles(false)}/>
+        </Suspense>}
         <OfflineReady />
         <div className="notes-columns">
             <section className="notes-list" ref={list} onScroll={event=>{

@@ -8,6 +8,8 @@ import { PublicCache } from '../utils/cache';
 import { createPostWithTags, deletePostWithReceipts, findPostCreate, NEXT_FEED_ID_SQL, postRequestHash, PostCreateConflictError } from '../utils/post-create';
 import { normalizeTagNames, prepareTagIds } from './tag';
 import {maxNoteImages,noteImageIds} from '../utils/image';
+import {fileLabel,hasFileReference,replaceFileRefs} from '../utils/note-file';
+import {filesOwned} from './note-files';
 
 export type NoteKind = 'diary' | 'memo';
 export type WorkspaceKind = NoteKind | 'article' | 'essay';
@@ -36,12 +38,20 @@ const payload = {
     kind: t.Union([kind, articleKind]), day: t.Optional(date), draft: t.Boolean(), pinned: t.Boolean(),
     summary: t.Optional(t.String({maxLength:5000})),
     tags: t.Array(t.String({ maxLength: 64 }), { maxItems: 20 }),
+    fileVersion: t.Optional(t.Literal(1)),
 };
 const validationFields = new Set([...Object.keys(payload),'revision','clientKey','month']);
 
 const matchingTag = (condition: string) => `EXISTS(SELECT 1 FROM feed_hashtags f
     JOIN hashtags h ON h.id=f.hashtag_id WHERE f.feed_id=n.id AND ${condition})`;
 const legacyDetailFields = {id:t.Optional(t.Integer({minimum:1})),updatedAt:t.Optional(t.Integer())};
+
+async function allowNoteFiles(db:D1Database,owner:number,body:{kind:WorkspaceKind;fileVersion?:number;title:string;summary?:string;tags:string[];content:string},previous='') {
+    if([body.title,body.summary??'',...body.tags].some(hasFileReference))return false;
+    if(body.fileVersion!==1&&hasFileReference(previous))return false;
+    if(!hasFileReference(body.content))return true;
+    return body.fileVersion===1&&!isArticleKind(body.kind)&&filesOwned(db,owner,body.content);
+}
 
 async function mediaOwned(db:D1Database,owner:number,ids:string[]) {
     if(!ids.length)return true;
@@ -150,22 +160,27 @@ async function listNotes(raw:D1Database,uid:number,query:typeof listSchema.stati
     }
     if (query.q?.trim()) {
         const term = query.q.trim();
+        const label = fileLabel(term);
         where.push(`(instr(lower(n.title),lower(?))>0 OR instr(lower(n.content),lower(?))>0
+            ${label===term?'':'OR instr(lower(n.content),lower(?))>0'}
             OR instr(date(n.created_at, 'unixepoch', '+8 hours'),?)>0 OR ${matchingTag('instr(lower(h.name),lower(?))>0')})`);
-        args.push(term, term, term, term);
+        args.push(term,term,...(label===term?[]:[label]),term,term);
     }
     if (query.after) {
         const [pinned, time, id] = query.after.split(':').map(Number);
         if (![pinned,time,id].every(Number.isSafeInteger)) { set.status = 400; return; }
         where.push(`(n.top,n.${order},n.id)<(?,?,?)`); args.push(pinned,time,id);
     }
+    // Take enough text to replace complete references before truncating an attachment-rich excerpt.
     const { results } = await raw.prepare(`SELECT n.id,n.kind,n.title,n.top,n.draft,n.created_at,n.updated_at,
-        substr(n.content,1,140) AS excerpt,${tagsSql} AS tags FROM feeds n WHERE ${where.join(' AND ')}
+        substr(n.content,1,CASE WHEN instr(substr(n.content,1,512),'/note-files/')>0 THEN 3072 ELSE 140 END) AS excerpt,
+        ${tagsSql} AS tags FROM feeds n WHERE ${where.join(' AND ')}
         ORDER BY n.top DESC,n.${order} DESC,n.id DESC LIMIT 31`).bind(...args)
         .all<Omit<PrivateNote, 'content' | 'summary' | 'alias'> & { excerpt: string }>();
     const last = results[29];
     return { notes: results.slice(0,30).map(row => ({
-        id: row.id, kind: row.kind, title: row.title ?? '', excerpt: row.excerpt, pinned: Boolean(row.top),
+        id: row.id, kind: row.kind, title: row.title ?? '', pinned: Boolean(row.top),
+        excerpt: Array.from(replaceFileRefs(row.excerpt,file=>'附件 · '+file.name)).slice(0,140).join(''),
         draft: Boolean(row.draft), tags: JSON.parse(row.tags) as string[],
         day: shanghaiDay(row.created_at * 1000), updatedAt: row.updated_at,
     })), next: results.length > 30 ? `${last.top}:${last[order]}:${last.id}` : null };
@@ -207,6 +222,7 @@ export function NotesService() {
             }
             const article = isArticleKind(body.kind);
             if (article && !body.draft) { set.status = 400; return {error:'draft'}; }
+            if(!await allowNoteFiles(raw,uid,body)){set.status=400;return {error:'files'};}
             if(!await mediaOwned(raw,uid,noteImageIds(body.content))){set.status=400;return {error:'media'};}
             const title = body.title.trim() || (article ? '未命名草稿' : '未命名笔记');
             const operation = { ownerId: uid, clientKey: body.clientKey,
@@ -238,6 +254,7 @@ export function NotesService() {
             if (isArticleKind(old.kind) !== isArticleKind(body.kind) || (isArticleKind(old.kind) && (!old.draft || !body.draft))) {
                 set.status = 409; return;
             }
+            if(!await allowNoteFiles(raw,uid,body,old.content)){set.status=400;return {error:'files'};}
             if(!await mediaOwned(raw,uid,noteImageIds(body.content))){set.status=400;return {error:'media'};}
             const ids = await prepareTagIds(db, uid, body.kind, tags);
             const saved = await updateNote(raw, uid, old, { kind: body.kind, title: body.title.trim() || (isArticleKind(body.kind)?'未命名草稿':'未命名笔记'),
@@ -254,6 +271,7 @@ export function NotesService() {
             const old = positiveId.test(params.id) && await readNote(raw, uid, Number(params.id));
             if (!old) { set.status = 404; return; }
             if (body.revision !== await noteRevision(old)) { set.status = 409; return; }
+            if(body.fileVersion!==1&&hasFileReference(old.content)){set.status=400;return {error:'files'};}
             const deleted = await deletePostWithReceipts(raw,uid,old.id,false,{
                 sql:`EXISTS (SELECT 1 FROM feeds n WHERE n.id=? AND n.uid=?
                     AND n.kind IS ? AND n.title IS ? AND n.content IS ? AND n.summary IS ? AND n.draft IS ?
@@ -263,14 +281,15 @@ export function NotesService() {
             if (!deleted) {set.status=409;return;}
             if (isArticleKind(old.kind) && !old.draft) await invalidatePublicNote(old.id,old.alias);
             return {deleted:true};
-        }, {body:t.Object({revision:t.String({pattern:'^[0-9a-f]{64}$'})})})
+        }, {body:t.Object({revision:t.String({pattern:'^[0-9a-f]{64}$'}),fileVersion:payload.fileVersion})})
         .post('/:id/publish', async ({ uid, writer, params, body, set }) => {
             if (!uid || !writer) { set.status = 403; return; }
             const old = positiveId.test(params.id) && await readNote(raw, uid, Number(params.id));
             if (!old || !isArticleKind(old.kind)) { set.status = 404; return; }
             const tags = normalizeTagNames(body.tags);
             const title = body.title.trim();
-            if (!title || !body.content.trim() || !tags || hasPrivateArticleReference(body.content) || hasPrivateArticleReference(body.summary)) {
+            if (!title || !body.content.trim() || !tags || hasPrivateArticleReference(body.content) || hasPrivateArticleReference(body.summary)
+                || [title,...tags].some(hasFileReference)) {
                 set.status = 400; return;
             }
             const images=noteImageIds(body.content);
@@ -297,6 +316,7 @@ export function NotesService() {
 }
 
 export function hasPrivateArticleReference(content: string) {
-    return /(?:^|[\s("'<])(?:https?:\/\/[^\s/]+)?\/(?:private-media|notes-backups|blog\/notes|notes|life)(?:[/?#\s)>]|$)/im.test(content)
+    return hasFileReference(content)
+        || /(?:^|[\s("'<])(?:https?:\/\/[^\s/]+)?\/(?:private-media|notes-backups|blog\/notes|notes|life)(?:[/?#\s)>]|$)/im.test(content)
         || /(?:[('<]|:\s+)(?:blob:|attachment:|data:image\/)/i.test(content);
 }

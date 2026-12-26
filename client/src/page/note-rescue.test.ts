@@ -1,5 +1,6 @@
 import {expect,it,vi} from 'vitest';
-import {decodeRescue,encodeRescue,rescueRecords} from './note-rescue';
+import {absentOriginals,decodeRescue,encodeRescue,rescueRecords} from './note-rescue';
+import {fileMarkup,noteFiles} from '../../../server/src/utils/note-file';
 import {initialForm,type Local} from './note-drafts';
 import {catalogHash,verifiedPrefix} from './media-check';
 import {sha,pack} from './media-volume';
@@ -50,6 +51,30 @@ it('resumes only an unchanged account and digest list within a day',async()=>{
   expect(verifiedPrefix(progress,hash,2,1000)).toBe(0);
   expect(verifiedPrefix(progress,await catalogHash({...list,account:'other'}),3,1000)).toBe(0);
   expect(verifiedPrefix(progress,await catalogHash({...list,items:[{...row,digest:'changed'}]}),3,1000)).toBe(0);
+});
+
+it('round trips original documents, remapping repeated links but retaining cloud-only references',async()=>{
+  const body=new TextEncoder().encode('<script>private</script>\r\n记录');
+  const doc={id:crypto.randomUUID(),name:'记录[1]_&.html',bytes:body.length,digest:await sha(body)};
+  const other={...doc,id:crypto.randomUUID(),name:'其他.txt'};
+  const file=new File([body],doc.name);
+  const form={...initialForm('memo',false),content:['开始',fileMarkup(doc),fileMarkup(other),fileMarkup(doc),'结束'].join('\n')};
+  const data={drafts:[{form,tagsInput:''}],history:[],queue:[]};
+  const archive=await encodeRescue(ownerId,data,[],password,[{...doc,file}]);
+  const rescue=await decodeRescue(archive,ownerId,password);
+  expect(absentOriginals(rescue.manifest,rescue.manifest.documents!)).toEqual([other.name]);
+  const [original,draft]=rescueRecords(rescue);
+  const restored=(draft.value as Local).form.content;
+  const links=noteFiles(restored);
+  expect(links[0].id).not.toBe(doc.id);
+  expect(original.key).toBe('account:'+ownerId+':notes-file:'+links[0].id);
+  expect(original.value).toMatchObject({name:doc.name,digest:doc.digest});
+  expect(new Uint8Array(await (original.value as {file:File}).file.arrayBuffer())).toEqual(body);
+  expect(restored).toBe(form.content.replaceAll(doc.id,links[0].id));
+  rescue.manifest.drafts=[];
+  const orphan=rescueRecords(rescue);
+  expect(noteFiles((orphan[1].value as Local).form.content)[0].digest).toBe(doc.digest);
+  await expect(encodeRescue(ownerId,data,[],password,[{...doc,file,digest:'0'.repeat(64)}])).rejects.toThrow('校验');
 });
 
 it('rehearses image volumes before published feeds and events without touching the source',async()=>{

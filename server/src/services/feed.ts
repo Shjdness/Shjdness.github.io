@@ -10,7 +10,8 @@ import { allowBurst } from '../utils/rate-limit';
 import { sql, type SQL } from 'drizzle-orm';
 import { articleExcerpt, extractImage, LEGACY_IMAGE_ORIGIN, publicGalleryImages } from "../utils/image";
 import { canMutateFeed, canReadFeed, isPrivateFeed } from "../utils/feed-permissions";
-import { normalizeTagNames, prepareTagBinding, prepareTagIds } from "./tag";
+import { normalizeTagNames, prepareTagIds } from "./tag";
+import { hasFileReference } from "../utils/note-file";
 import { createPostWithTags,findPostCreate,postRequestHash,PostCreateConflictError,deletePostWithReceipts,NEXT_FEED_ID_SQL } from '../utils/post-create';
 
 const timelineVisibility = and(eq(feeds.draft, 0), eq(feeds.listed, 1),
@@ -35,6 +36,12 @@ const articleSearch=(term?:string)=>{
 };
 const keyword=t.Optional(t.String({maxLength:100}));
 const publicTag=t.Optional(t.String({minLength:1,maxLength:100}));
+// The legacy feed API has no attachment version or note revision. Limit its reads of
+// file-bearing drafts to their owner and disallow writes that could erase or publish links.
+const legacyDraftScope=(uid:number,admin?:boolean)=>admin
+  ? or(eq(feeds.uid,uid),sql`instr(${feeds.content},'/note-files/')=0`)
+  : eq(feeds.uid,uid);
+const withFileLink=(...values:(string|undefined)[])=>values.some(value=>value&&hasFileReference(value));
 
 export function FeedService() {
   const db: DB = getDB();
@@ -67,7 +74,7 @@ export function FeedService() {
             const contentFilter =
               contentType === "normal" ? or(eq(feeds.kind, "article"), eq(feeds.kind, "essay")) : undefined;
             const ownerFilter =
-              privateList && !admin ? eq(feeds.uid, uid!) : undefined;
+              privateList ? legacyDraftScope(uid!,admin) : undefined;
             const where = and(visibility, ownerFilter, contentFilter, articleSearch(q), tag?articleTag(tag):undefined,
               year?timelineYearRange(year):undefined);
             const size = await db
@@ -292,7 +299,7 @@ export function FeedService() {
             set.status = 403;
             return "Permission denied";
           }
-          const ownerFilter = admin ? undefined : eq(feeds.uid, uid);
+          const ownerFilter = legacyDraftScope(uid,admin);
           return (
             await db.query.feeds.findMany({
               where: and(eq(feeds.draft, 1), ownerFilter),
@@ -333,6 +340,7 @@ export function FeedService() {
             }
             const normalizedTags = normalizeTagNames(tags);
             if (!normalizedTags) { set.status = 400; return "Invalid tags"; }
+            if(withFileLink(title,alias,summary,content,...normalizedTags)){set.status=400;return 'Private file reference';}
             // input check
             if (!draft && !title) {
               set.status = 400;
@@ -410,7 +418,7 @@ export function FeedService() {
             }),
           },
         )
-        .get("/:id", async ({ uid, admin, set, headers, params: { id } }) => {
+        .get("/:id", async ({ uid, admin, writer, set, headers, params: { id } }) => {
           const id_num = parseInt(id);
           const feed = await db.query.feeds.findFirst({
               where: or(eq(feeds.id, id_num), eq(feeds.alias, id)),
@@ -433,7 +441,8 @@ export function FeedService() {
             return "Not found";
           }
           // permission check
-          if (!canReadFeed({ ownerId: feed.uid, viewerId: uid, admin, draft: feed.draft, kind: feed.kind })) {
+          if (!canReadFeed({ ownerId: feed.uid, viewerId: uid, admin, draft: feed.draft, kind: feed.kind }) ||
+              (hasFileReference(feed.content)&&(!writer||uid!==feed.uid))) {
             set.status = 403;
             return "Permission denied";
           }
@@ -508,6 +517,8 @@ export function FeedService() {
             }
             const normalizedTags = tags === undefined ? undefined : normalizeTagNames(tags);
             if (normalizedTags === null) { set.status = 400; return "Invalid tags"; }
+            if(hasFileReference(feed.content)){set.status=409;return 'Use the notes editor';}
+            if(withFileLink(title,alias,summary,content,...(normalizedTags??[]))){set.status=400;return 'Private file reference';}
             const nextKind = kind === "diary" || kind === "essay" || kind === "memo" || kind === "article" ? kind : feed.kind;
             const privateKind = nextKind === "diary" || nextKind === "memo";
             const update = db
@@ -524,11 +535,20 @@ export function FeedService() {
                 createdAt: createdAt ? new Date(createdAt) : undefined,
                 updatedAt: new Date(),
               })
-              .where(eq(feeds.id, id_num));
+              .where(and(eq(feeds.id,id_num),eq(feeds.uid,feed.uid),sql`instr(${feeds.content},'/note-files/')=0`))
+              .returning({id:feeds.id}).toSQL();
+            const raw=getEnv().DB;
+            const writes=[raw.prepare(update.sql).bind(...update.params)];
             if (normalizedTags !== undefined) {
-              const binding = await prepareTagBinding(db, id_num, feed.uid, nextKind, normalizedTags);
-              await db.batch([update, ...binding]);
-            } else await update;
+              const ids=await prepareTagIds(db,feed.uid,nextKind,normalizedTags);
+              // A different tab may have added a file since the permission check. Gate tag changes too.
+              const guard="EXISTS(SELECT 1 FROM feeds WHERE id=? AND uid=? AND instr(content,'/note-files/')=0)";
+              writes.push(raw.prepare('DELETE FROM feed_hashtags WHERE feed_id=? AND '+guard).bind(id_num,id_num,feed.uid),
+                raw.prepare('INSERT INTO feed_hashtags(feed_id,hashtag_id) SELECT ?,value FROM json_each(?) WHERE '+guard)
+                  .bind(id_num,JSON.stringify(ids),id_num,feed.uid));
+            }
+            const [saved]=await raw.batch(writes);
+            if(!saved.results.length){set.status=409;return 'Use the notes editor';}
             await clearFeedCache(id_num, feed.alias, alias || null);
             return "Updated";
           },
@@ -592,10 +612,12 @@ export function FeedService() {
             set.status = 403;
             return "Permission denied";
           }
-          const deleted=await deletePostWithReceipts(getEnv().DB,feed.uid,id_num,draftOnly==='1');
-          if(draftOnly==='1'&&!deleted) {
+          const deleted=await deletePostWithReceipts(getEnv().DB,feed.uid,id_num,draftOnly==='1',{
+            sql:"instr(content,'/note-files/')=0",params:[],
+          });
+          if(!deleted) {
             set.status=409;
-            return '草稿状态已变化，未执行删除；请保留本地内容并核对云端记录';
+            return draftOnly==='1'?'草稿状态已变化，未执行删除。请保留本地内容并核对云端记录。':'请在笔记中核对最新内容后再删除。';
           }
           await clearFeedCache(id_num, feed.alias, null);
           return "Deleted";

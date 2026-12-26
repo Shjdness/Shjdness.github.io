@@ -1,3 +1,4 @@
+import {replaceFileRefs} from '../../../server/src/utils/note-file';
 import {readAccountCacheRange} from '../data/local-first';
 import {draftKey,initialForm,isArticle,legacyKey,legacyWriting,validDraftId,type Local} from './note-drafts';
 import type {NoteForm} from './notes-form';
@@ -16,7 +17,7 @@ export function draftRow(slot:string,form:NoteForm,query:string):DraftRow|undefi
         const base=draftRow(slot.slice(0,-37),form,query);
         return base?{...base,slot,href:base.href+'&draft='+suffix}:undefined;
     }
-    const title=form.title.trim(),content=form.content.trim();
+    const title=form.title.trim(),content=replaceFileRefs(form.content,file=>'附件 · '+file.name).trim();
     if(!title&&!content&&!form.summary?.trim())return;
     if(query&&![title,content,form.day,form.summary??'',...form.tags].some(value=>value.toLowerCase().includes(query.toLowerCase())))return;
     const groupKey=/^group:(.*):(\d*)$/.exec(slot);
