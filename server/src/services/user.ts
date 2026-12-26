@@ -10,6 +10,7 @@ import {GitHub,generateState} from 'arctic';
 import {GuestLimitError,reserveGuestAttempt} from '../utils/guest-guard';
 import {allowBurst} from '../utils/rate-limit';
 import {githubSubject} from '../utils/github-subject';
+import {endOtherSessions,endSession,issueSession} from '../utils/authentication';
 
 const GUEST_OPENID = "guest:beiruoxi";
 const GUEST_NAME = "悲若兮";
@@ -103,7 +104,7 @@ export function UserService() {
                     }
                     const sub = await githubSubject(accountId, profile.openid);
                     if (!sub) throw new Error('Invalid GitHub account identity');
-                    const issuedToken = await jwt.sign({ id: accountId, sub });
+                    const issuedToken = await issueSession(env.DB,jwt.sign,accountId,sub);
                     const redirect_url = `${redirectOrigin}/callback#token=${encodeURIComponent(issuedToken)}`;
                     set.headers = {
                         'Cache-Control': 'no-store',
@@ -166,7 +167,7 @@ export function UserService() {
                     }
 
                     return {
-                        token: await jwt.sign({ id: guest.id }),
+                        token: await issueSession(env.DB,jwt.sign,guest.id),
                         expiresIn: 60 * 60 * 24 * 7,
                     };
                 }, {
@@ -174,7 +175,22 @@ export function UserService() {
                         code: t.String({ minLength: 1, maxLength: 128 }),
                     })
                 })
-                .get('/profile', async ({ set, uid }) => {
+                .get('/sessions/capabilities',async ()=>{
+                    const row=await env.DB.prepare("SELECT count(*) AS total FROM sqlite_master WHERE type='table' AND name IN ('login_sessions','legacy_session_revocations')").first<{total:number}>();
+                    return {revocation:row?.total===2?1:0};
+                })
+                .post('/sessions/logout',async ({set,uid,loginSession})=>{
+                    if (!uid || !loginSession) {set.status=401;return 'Unauthorized';}
+                    await endSession(env.DB,uid,loginSession);
+                    return {revoked:true};
+                })
+                .post('/sessions/logout-others',async ({set,uid,loginSession})=>{
+                    if (!uid || !loginSession) {set.status=401;return 'Unauthorized';}
+                    if (!loginSession.canRevokeOthers) {set.status=403;return 'Personal session required';}
+                    if (!await endOtherSessions(env.DB,uid,loginSession)) {set.status=401;return 'Unauthorized';}
+                    return {revoked:true};
+                })
+                .get('/profile', async ({ set, uid, loginSession }) => {
                     if (!uid) {
                         set.status = 403
                         return 'Permission denied'
@@ -192,6 +208,8 @@ export function UserService() {
                         permission: user.permission === 1,
                         canWrite: roleForUser(user) === 'owner' || roleForUser(user) === 'trusted',
                         role: roleForUser(user),
+                        session: loginSession && {version:1,legacy:loginSession.legacy,
+                            expiresAt:loginSession.expiresAt,canRevokeOthers:loginSession.canRevokeOthers},
                         createdAt: user.createdAt,
                         updatedAt: user.updatedAt,
                     }

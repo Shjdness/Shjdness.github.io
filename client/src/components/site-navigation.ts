@@ -5,10 +5,11 @@ import { mayAccessLife } from '../features/life/model';
 import { articleFilters, articleLink, articlePath, articleView } from '../page/blog-library';
 import { ProfileContext, type Profile } from '../state/profile';
 import { writingAccountId } from '../utils/writing-access';
+import routes from '../site-routes.json';
 
 type Section = { title: string; href: string; selected?: boolean };
 type Space = Section & { description: string; sections: Section[] };
-const notesPath = '/blog/notes';
+const notesPath = routes.notes;
 
 export function backupLink(path: string, query: URLSearchParams, open: boolean) {
     const next = new URLSearchParams(query);
@@ -35,28 +36,27 @@ export function siteNavigation(location: string, search: string, profile?: Profi
             tag: key === 'archive' ? tags : tags.slice(0, 1)
         })
     }));
-    if (canWrite) articles.push({ title: '写文章 ↗', href: notesPath + '/articles?id=new' });
+    if (canWrite) articles.push({ title: '写文章 ↗', href: routes.manuscripts + '?id=new' });
     const spaces: Space[] = [{
         title: 'Blog', description: '公开阅读', href: articlePath,
-        selected: path.startsWith('/blog/') && !inNotes, sections: articles
+        selected: path.startsWith(routes.blog + '/') && !inNotes, sections: articles
     }];
     if (canUseLife) {
-        const section = path.split('/')[2];
-        const current = ['reports', 'check-in'].includes(section) ? 'data' : section;
+        const current = [routes.reports, routes.checkIn].includes(path) ? routes.data : path;
         const life = [
-            ['todos', '待办'], ['calendar', '日历'], ['habits', '习惯'],
-            ['plans', '计划'], ['rss', 'RSS'], ['data', '数据']
+            [routes.todos, '待办'], [routes.calendar, '日历'], [routes.habits, '习惯'],
+            [routes.plans, '计划'], [routes.rss, 'RSS'], [routes.data, '数据']
         ];
         spaces.push({
-            title: 'Life', description: '日常安排', href: '/life/todos', selected: path.startsWith('/life/'),
-            sections: life.filter(([key]) => key !== 'plans' || canWrite)
-                .map(([key, title]) => ({ title, href: '/life/' + key, selected: key === current }))
+            title: 'Life', description: '日常安排', href: routes.todos, selected: path.startsWith(routes.life + '/'),
+            sections: life.filter(([href]) => href !== routes.plans || canWrite)
+                .map(([href, title]) => ({ title, href, selected: href === current }))
         });
     }
     if (canWrite) {
         const backup = profile?.role === 'owner' && query.get('panel') === 'backup';
-        const sections: Section[] = [['', '全部'], ['/diary', '日记'], ['/memo', '备忘录'], ['/articles', '文稿']]
-            .map(([suffix, title]) => ({ title, href: notesPath + suffix, selected: !backup && path === notesPath + suffix }));
+        const sections: Section[] = [[notesPath, '全部'], [routes.diary, '日记'], [routes.memo, '备忘录'], [routes.manuscripts, '文稿']]
+            .map(([href, title]) => ({ title, href, selected: !backup && path === href }));
         if (profile?.role === 'owner') sections.push({
             title: '云备份', selected: backup,
             href: inNotes ? backupLink(path, query, true) : notesPath + '?panel=backup'

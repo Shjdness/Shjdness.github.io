@@ -49,7 +49,7 @@ export function FeedService() {
             writer,
             uid,
             set,
-            query: { page, limit, type, contentType, q, tag, year },
+            query: { page, limit, type, contentType, q, tag, year, order },
           }) => {
             const privateList = type === "draft";
             if (privateList && !writer) {
@@ -106,8 +106,7 @@ export function FeedService() {
                 },
                 orderBy: [
                   desc(feeds.top),
-                  desc(feeds.createdAt),
-                  desc(feeds.updatedAt),
+                  ...(order==='updated' ? [desc(feeds.updatedAt),desc(feeds.createdAt)] : [desc(feeds.createdAt),desc(feeds.updatedAt)]),
                   desc(feeds.id),
                 ],
                 offset: page_num * limit_num,
@@ -143,6 +142,7 @@ export function FeedService() {
               limit: t.Optional(t.Numeric({minimum:1,maximum:50,multipleOf:1})),
               type: t.Optional(t.Union([t.Literal('draft'),t.Literal('normal')])),
               contentType: t.Optional(t.Literal("normal")),
+              order:t.Optional(t.Literal('updated')),
               q:keyword,tag:publicTag,year:t.Optional(timelineYear),
             }),
           },

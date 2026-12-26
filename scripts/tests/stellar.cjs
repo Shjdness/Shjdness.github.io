@@ -3,6 +3,7 @@ const fs=require('node:fs/promises');
 const http=require('node:http');
 const path=require('node:path');
 const puppeteer=require('puppeteer');
+const routes=require('../../client/src/site-routes.json');
 const dist=path.resolve(process.env.LIFE_DIST||'client/dist');
 const contentTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.jpg':'image/jpeg','.svg':'image/svg+xml','.png':'image/png','.json':'application/json'};
 const host=http.createServer(async (req,res)=>{
@@ -161,6 +162,37 @@ const output=process.env.LIFE_OUTPUT;
     await page.focus('.cm-content');
     await page.keyboard.down('Control');await page.keyboard.press('z');await page.keyboard.up('Control');
     assert.equal(await page.$eval('.cm-content',el=>el.textContent),'');
+    // Undo is another local edit. Do not navigate away before its IndexedDB transaction commits.
+    await page.waitForFunction(async()=>{
+      const id=new URLSearchParams(location.search).get('draft');
+      const db=await new Promise((resolve,reject)=>{
+        const request=indexedDB.open('shjdshy-life');
+        request.onsuccess=()=>resolve(request.result);
+        request.onerror=()=>reject(request.error);
+      });
+      try {
+        const row=await new Promise((resolve,reject)=>{
+          const request=db.transaction('cache').objectStore('cache').get('account:42:blog-note-draft:v1:article~'+id);
+          request.onsuccess=()=>resolve(request.result);
+          request.onerror=()=>reject(request.error);
+        });
+        return row?.value?.form?.content==='';
+      }finally{db.close();}
+    });
+    // Old bookmarks must keep filters and still work after a cold refresh.
+    for(const [bookmark,destination,selector] of [
+      [routes.legacyTimeline+'/?year=2026',routes.articles+'?year=2026&view=archive','.archive-month'],
+      [routes.legacyYear+'/?month=2026-12',routes.calendar+'?month=2026-12','.schedule-grid'],
+      [routes.legacyMemos+'/',routes.memo,'.notes-list'],
+      ['/feed/2','/blog/feed/2','#comment']
+    ]) {
+      await page.goto(base+bookmark,{waitUntil:'domcontentloaded'});
+      await wait(selector);
+      assert.equal(page.url(),base+destination,bookmark);
+      await page.reload({waitUntil:'domcontentloaded'});
+      await wait(selector);
+      assert.equal(page.url(),base+destination,bookmark);
+    }
     await page.deleteCookie({name:'token',url:base});
     const guest=await browser.newPage();
     guest.on('pageerror',error=>errors.push(error.message));

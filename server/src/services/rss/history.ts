@@ -13,7 +13,7 @@ const historyVideoSchema=t.Object({ externalId:t.String({pattern:'^[A-Za-z0-9_-]
 export function historyRoutes(db: DB, authorized: (value?: string) => boolean) {
   const sourceById = (id: number) => db.query.rssSubscriptions.findFirst({ where: and(eq(rssSubscriptions.id,id),eq(rssSubscriptions.active,1),eq(rssSubscriptions.platform,'youtube')) });
   return new Elysia({aot:false}).use(setup())
-    .get('/capabilities', () => ({ version: 3, history: true, search: true }))
+    .get('/capabilities', () => ({ version: 3, history: true, search: true, readScope: 1 }))
     .get('/sync/history-sources', async ({headers,set,query}) => {
       if (!authorized(headers.authorization)) { set.status=401; return 'Unauthorized'; }
       const db = getEnv().DB;

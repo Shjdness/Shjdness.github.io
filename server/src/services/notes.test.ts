@@ -48,6 +48,7 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
             "INSERT INTO feeds(id,uid,title,content,kind,draft) VALUES(10,1,'public','public fixture','article',0),(11,2,'other note','other secret','memo',0);",
             "INSERT INTO feeds(id,uid,alias,title,content,kind,draft,listed,created_at) VALUES(20,1,'old-alias','old diary','Legacy diary','diary',0,0,unixepoch('2025-01-01')),(21,1,NULL,NULL,'Private draft','memo',1,0,unixepoch('2025-01-01'));",
         ].join('\n'));
+        await raw.batch(readFileSync(new URL('../../sql/0047-login-sessions.sql',import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').filter(sql=>sql.trim()).map(sql=>raw.prepare(sql)));
         await raw.exec('CREATE TABLE life_events(owner_id INTEGER,deleted INTEGER,image_ids TEXT);');
         const migration=readFileSync(new URL('../../sql/0042-note-media.sql',import.meta.url),'utf8').replace(/^--[^\n]*\n/gm,'');
         await raw.batch(migration.trim().split(/;\s*(?=CREATE|INSERT)/).map(statement=>raw.prepare(statement)));
@@ -87,6 +88,9 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         expect((await request('/notes/10',b)).status).toBe(404);
         expect((await json('/notes/?view=diary')).notes.map((row:any)=>row.id)).toEqual([20]);
         expect((await json('/notes/?view=draft')).notes.map((row:any)=>row.id)).toEqual([21]);
+        expect((await request('/notes/search',undefined,{q:'2025-01-01'})).status).toBe(403);
+        expect((await json('/notes/search',a,{view:'diary',q:'2025-01-01'})).notes.map((row:any)=>row.id)).toEqual([20]);
+        expect((await json('/notes/search',b,{view:'diary',q:'2025-01-01'})).notes.some((row:any)=>row.id===20)).toBe(false);
         const { id:shadowId, ...openEditorPayload }=await json('/notes/20');
         const oldEditorSave={...openEditorPayload,updatedAt:1,id:11,content:'Legacy diary after editing'};
         expect(await json('/notes/'+shadowId,a,oldEditorSave)).toEqual({saved:true});
@@ -122,6 +126,7 @@ it('keeps notes scoped and restores a real encrypted workerd R2 snapshot without
         expect((await request('/notes-backups/settings',b)).status).toBe(403);
         expect(await json('/notes-backups/settings')).toMatchObject({available:true,automatic:false});
         const saved=await json('/notes-backups/',a,undefined,'POST');
+        expect((await json('/notes-backups/settings')).successAt).toBeGreaterThan(0);
         expect(await json('/notes-backups/',a,undefined,'POST')).toEqual(saved);
         const backup=saved.backup;
         expect(backup).toMatchObject({diary:1,memo:2,drafts:1});

@@ -3,7 +3,7 @@ import type { Env } from '../db/db';
 import { setup } from '../setup';
 import { getDB, getEnv } from '../utils/di';
 import { buildNotesWorkbook } from '../utils/notes-workbook';
-import { reserveBackgroundWrites } from '../utils/write-budget';
+import { reserveBackgroundWrites,WriteBudgetError,isD1QuotaError } from '../utils/write-budget';
 import { createPostWithTags, findPostCreate, NEXT_FEED_ID_SQL, postRequestHash } from '../utils/post-create';
 import { normalizeTagNames, prepareTagIds } from './tag';
 import { backupNotesScope, isArticleKind, noteColumns, tagsSql, shanghaiDay, type PrivateNote } from './notes';
@@ -17,6 +17,7 @@ const encoder = new TextEncoder();
 const hex = (bytes:ArrayBuffer) => Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2,'0')).join('');
 const base = (uid:number) => `notes-backup/v1/${uid}/files/`;
 const settingsKey = (uid:number) => `notes-backup-auto:v1:${uid}`;
+const healthKey = (uid:number) => `notes-backup-health:v1:${uid}`;
 const digestKey = (uid:number) => `notes-backup-last-auto:v1:${uid}`;
 const nameOf = (date:string, id:string) => {
     const stamp = new Date(Date.parse(date)+8*3600_000).toISOString();
@@ -79,7 +80,31 @@ function metadata(id:string, size:number, values?:Record<string,string>): Backup
     return { id,filename:nameOf(capturedAt,id),capturedAt,diary:numbers[0],memo:numbers[1],articleDrafts,drafts:numbers[2],bytes:numbers[3] };
 }
 
+type BackupFailure='capacity'|'budget'|'unavailable';
+async function reportOutcome(env:Env,uid:number,failure:BackupFailure|null) {
+    const at=Date.now();
+    const patch=JSON.stringify({at,failure,...(!failure?{successAt:at}:{})});
+    // Never turn an acknowledged backup into a failure if status reporting is unavailable.
+    try {
+        await env.DB.prepare(`INSERT INTO info(key,value) VALUES(?,?)
+            ON CONFLICT(key) DO UPDATE SET value=json_patch(info.value,excluded.value)
+            WHERE json_extract(info.value,'$.at')<=json_extract(excluded.value,'$.at')`)
+            .bind(healthKey(uid),patch).run();
+    } catch { /* The file list remains authoritative. */ }
+}
+
 async function saveBackup(env:Env, uid:number, now:Date, automatic:boolean) {
+    try{
+        const result=await writeBackup(env,uid,now,automatic);
+        if(result.state==='ready'||result.state==='too-large')await reportOutcome(env,uid,result.state==='ready'?null:'capacity');
+        return result;
+    }catch(error){
+        await reportOutcome(env,uid,error instanceof WriteBudgetError||isD1QuotaError(error)?'budget':'unavailable');
+        throw error;
+    }
+}
+
+async function writeBackup(env:Env, uid:number, now:Date, automatic:boolean) {
     const copy=await snapshot(env,uid);
     if (!copy) return {state:'too-large' as const};
     if (automatic && (await env.DB.prepare('SELECT value FROM info WHERE key=?').bind(digestKey(uid)).first<string>('value'))===copy.hash)
@@ -184,7 +209,12 @@ export function NotesBackupService() {
     return new Elysia({aot:false}).use(setup()).group('/notes-backups', group=>group
         .get('/settings',async ({uid,admin,set})=>{
             if(!uid||!admin){set.status=403;return;}
-            return {available:Boolean(configured(env)),paused:env.NOTES_BACKUPS_PAUSED==='true',automatic:await setting(env,uid)};
+            const flags=await env.DB.prepare(`SELECT (SELECT value FROM info WHERE key=?) AS automatic,
+                (SELECT value FROM info WHERE key=?) AS health`).bind(settingsKey(uid),healthKey(uid)).first<{automatic:string|null;health:string|null}>();
+            const status=flags?.health?JSON.parse(flags.health):{};
+            return {available:Boolean(configured(env)),paused:env.NOTES_BACKUPS_PAUSED==='true',automatic:flags?.automatic==='1',
+                successAt:Number.isSafeInteger(status.successAt)?status.successAt:undefined,
+                failure:['capacity','budget','unavailable'].includes(status.failure)?status.failure as BackupFailure:undefined};
         })
         .post('/settings',async ({uid,admin,set,body})=>{
             if(!uid||!admin){set.status=403;return;}

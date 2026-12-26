@@ -1,22 +1,19 @@
-import 'remixicon/fonts/remixicon.css'
+import './styles/icons.css'
 import { treaty } from '@elysiajs/eden'
 import i18n from "i18next"
 import React from 'react'
 import {captureReportVerification} from './features/life/report-verification'
 import ReactDOM from 'react-dom/client'
 import { Helmet } from 'react-helmet'
-import Backend from 'i18next-http-backend';
+import zh from '../public/locales/zh/translation.json'
 import { initReactI18next } from "react-i18next"
 import Modal from 'react-modal'
 import type { App as Server } from 'shjdshy-server/src/server'
 import App from './App'
 import './index.css'
 import './styles/blog.css'
-import './styles/life.css'
-import './styles/rss.css'
 import './styles/theme.css'
 import './styles/responsive.css'
-import './styles/todos.css'
 import './styles/appearance.css'
 import './styles/stellar.css'
 import { siteName } from './utils/constants'
@@ -28,15 +25,9 @@ captureReportVerification()
 window.addEventListener('hashchange',captureReportVerification)
 listenSystemMode()
 i18n
-  .use(Backend)
   .use(initReactI18next) // passes i18n down to react-i18next
   .init({
-    backend: {
-      loadPath: '/locales/{{lng}}/{{ns}}.json',
-    },
-    // the translations
-    // (tip move them in a JSON file and import them,
-    // or even better, manage them via a UI: https://react.i18next.com/guides/multiple-translation-files#manage-your-translations-with-a-management-gui)
+    resources: { zh: { translation: zh } },
     lng: 'zh',
     fallbackLng: 'zh',
     interpolation: {
@@ -53,5 +44,5 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 )
 Modal.setAppElement('#root');
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => undefined));
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', {updateViaCache:'none'}).catch(() => undefined));
 }

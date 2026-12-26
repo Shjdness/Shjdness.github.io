@@ -1,11 +1,13 @@
 import {lazy,Suspense} from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { getCookie } from 'typescript-cookie';
-import { notesFetch, NotesRequestError } from './notes-api';
+import { notesFetch, notesError } from './notes-api';
+import RescuePanel from './rescue-panel';
 
 const MediaBackup=lazy(()=>import('./media-backup'));
 type Backup = {id:string;filename:string;capturedAt:string;diary:number;memo:number;drafts:number;articleDrafts?:number;bytes:number};
-type Settings = {available:boolean;paused:boolean;automatic:boolean};
+const failures={capacity:'超过单份备份容量',budget:'当日写入额度不足',unavailable:'暂未确认存储结果，请核对文件记录'};
+type Settings = {available:boolean;paused:boolean;automatic:boolean;successAt?:number;failure?:keyof typeof failures};
 type Preview = {id:number;title:string;kind:'diary'|'memo'|'article'|'essay';state:'same'|'conflict'|'missing'};
 type Records = {backups:Backup[];next:string|null};
 const base='/notes-backups';
@@ -21,13 +23,13 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
     const [copyConflicts,setCopyConflicts]=useState(false);
     const [message,setMessage]=useState('');
     const [busy,setBusy]=useState(false);
-    const panel=useRef<HTMLDivElement>(null);
+    const panel=useRef<HTMLHeadingElement>(null);
     const generation=useRef(0);
     const read=async <T,>(path:string,options?:RequestInit)=>await (await notesFetch(token,base+path,options)).json() as T;
     const list=(cursor?:string) => read<Records>('/?'+new URLSearchParams({month,...(cursor?{cursor}:{})}));
     useEffect(()=>{
         const request=++generation.current;
-        setRecords(undefined);setPreview(undefined);setSelection([]);setCopyConflicts(false);
+        setRecords(undefined);setPreview(undefined);setSelection([]);setCopyConflicts(false);setMessage('');
         void (async()=>{
             try {
                 const actual=await read<Settings>('/settings');
@@ -37,7 +39,7 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
                     const rows=await list();
                     if(request===generation.current)setRecords(rows);
                 }
-            } catch {if(request===generation.current)setMessage('无法读取备份状态，请重新打开记录后重试。');}
+            } catch(error) {if(request===generation.current)setMessage('无法读取备份状态。'+notesError(error));}
         })();
         return ()=>{generation.current++;};
     },[month,token]);
@@ -47,15 +49,14 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
         setBusy(true);setMessage('');
         try {await action();}
         catch(error){
-            setMessage(error instanceof NotesRequestError && error.status===503
-                ? '云端备份暂不可用，请稍后再试。'
-                : '暂未确认操作结果。请刷新备份记录核对。');
+            setMessage(notesError(error)+'请刷新备份记录核对。');
         } finally {setBusy(false);}
     };
     const create=()=>run(async()=>{
         const result=await read<{state:string;backup?:Backup}>('/',{method:'POST'});
         if(result.state==='too-large'){setMessage('笔记超过单份备份容量，未生成文件。');return;}
         if(!result.backup)throw new Error('Backup is unavailable');
+        setSettings(previous=>previous&&{...previous,successAt:Date.parse(result.backup!.capturedAt),failure:undefined});
         setMessage(`已备份 ${result.backup.diary+result.backup.memo+(result.backup.articleDrafts??0)} 份笔记和稿件。`);
         const current=result.backup.id.slice(0,7);
         if(month===current)setRecords(await list());else setMonth(current);
@@ -81,11 +82,15 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
         setPreview({...preview,notes:preview.notes.map(note=>result.notes.find(item=>item.id===note.id)??note)});
         setSelection([]);setMessage(`已补回 ${result.restored.length} 条笔记，恢复副本 ${result.copies.length} 条。`);onRestored();
     });
-    return <div ref={panel} tabIndex={-1} role="region" aria-label="云备份记录" className="notes-backup-panel">
-            <h2>备份记录</h2>
+    const latest=records?.backups.reduce((stamp,row)=>row.capturedAt>stamp?row.capturedAt:stamp,'');
+    return <div role="region" aria-label="云备份记录" className="notes-backup-panel">
+            <h2 ref={panel} tabIndex={-1}>备份记录</h2>
+            <RescuePanel token={token} onRestored={onRestored}/>
             <Suspense fallback={<p>载入图片管理…</p>}><MediaBackup token={token}/></Suspense>
             {settings ? settings.available ? <>
-                <p>备份包含已同步的笔记和未发布的文章草稿。本机稿请先同步。</p>
+                {settings.successAt?<p>上次成功备份于 {timeFormat.format(settings.successAt)}。</p>:latest&&<p>{records?.next?'已载入记录':'所选月份'}最近成功备份于 {timeFormat.format(new Date(latest))}。</p>}
+                {settings.failure&&<p role="status">上次备份未完成，{failures[settings.failure]}。</p>}
+                {settings.paused&&<p role="status">云备份写入已暂停，仍可查看和下载现有备份。</p>}
                 <button disabled={busy||settings.paused} onClick={()=>void create()}>立即云备份</button>
                 <label><input type="checkbox" checked={settings.automatic} disabled={busy||settings.paused}
                     onChange={e=>{const automatic=e.target.checked;void run(async()=>{

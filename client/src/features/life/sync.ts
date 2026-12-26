@@ -101,14 +101,22 @@ export async function sendQueuedMutation(item: { ownerId?:number; entity: string
     return true;
   }
   if (item.entity === 'rss' && item.action === 'update') {
-    const payload = item.payload as { id: number; patch: { read?: boolean; starred?: boolean } };
-    await sendApi(`/rss/items/${payload.id}`, { method: 'POST', body: JSON.stringify(payload.patch) });
+    const {id,externalId,patch} = item.payload as {id:number;externalId?:string;patch:{read?:boolean;starred?:boolean}};
+    if(!Number.isSafeInteger(id)||id<=0)throw Error('请核对 RSS 条目标识');
+    const result=await sendApi(`/rss/items/${id}`, {method:'POST',body:JSON.stringify({...patch,externalId})});
+    return result==='OK';
+  }
+  if (item.entity === 'rss' && item.action === 'read-scope') {
+    const {entries}=item.payload as {entries:unknown[]};
+    if(!Array.isArray(entries)||!entries.length)throw Error('请重新选择未读范围');
+    for(let i=0;i<entries.length;i+=400){
+      const batch=entries.slice(i,i+400);
+      const result=await sendApi<{acknowledged:number}>('/rss/items/read-scope',{method:'POST',body:JSON.stringify({ownerId:account,entries:batch})});
+      if(result?.acknowledged!==batch.length)return false;
+    }
     return true;
   }
-  if (item.entity === 'rss' && item.action === 'mark-all-read') {
-    await sendApi('/rss/items/mark-all-read', { method: 'POST' });
-    return true;
-  }
+  if(item.entity==='rss'&&item.action==='mark-all-read')throw Error('旧版操作未指定范围，请在 RSS 中重新选择');
   throw new Error(`Unsupported queued mutation: ${item.entity}/${item.action}`);
 }
 

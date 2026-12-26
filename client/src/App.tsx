@@ -1,6 +1,6 @@
 import {SiteAvatarProvider} from './components/site-avatar'
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { getCookie, removeCookie } from 'typescript-cookie'
+import { useSession } from './utils/session'
 import { DefaultParams, PathPattern, Redirect, Route, Switch, useLocation, useSearch } from 'wouter'
 import { Header } from './components/header'
 import { AppearanceShell } from './components/appearance'
@@ -8,64 +8,29 @@ import useTableOfContents from './hooks/useTableOfContents.tsx'
 import { client } from './main'
 import { CallbackPage } from './page/callback'
 import { TOCHeader } from './components/toc-header'
-import { FeedsPage } from './page/feeds'
 import { ClientConfigContext, ConfigWrapper, defaultClientConfig } from './state/config.tsx'
-import { Profile, ProfileContext } from './state/profile'
-import { headersWithAuth } from './utils/auth'
+import { ProfileContext } from './state/profile'
 import { Tips, TipsPage } from './components/tips.tsx'
 import { useTranslation } from 'react-i18next'
 import { HomePage } from './page/home.tsx'
 import { articleSince,type ArticleView } from './page/blog-library'
-import { accountIdFromToken } from './data/local-first'
 
+const FeedsPage = lazy(() => import('./page/feeds').then(module => ({ default: module.FeedsPage })))
 const FeedPage = lazy(() => import('./page/feed').then(module => ({ default: module.FeedPage })))
 const NotesPage = lazy(() => import('./page/notes').then(module => ({ default: module.NotesPage })))
 const PrivateLifePage = lazy(() => import('./page/life.tsx').then(module => ({ default: module.PrivateLifePage })))
 
 const ReminderHost=lazy(()=>import('./features/life/reminder-host'));
-const LIFE_PROFILE_CACHE = 'shjdshy-life-profile';
-const cachedProfile = () => {
-  const accountId = accountIdFromToken(getCookie('token'));
-  if (!accountId) return undefined;
-  try {
-    const cached = JSON.parse(localStorage.getItem(LIFE_PROFILE_CACHE) || 'null') as Profile | undefined;
-    return cached?.id === accountId ? cached : undefined;
-  } catch { return undefined; }
-};
+const LifeSyncHost=lazy(()=>import('./features/life/sync-host'));
 
 function App() {
   const ref = useRef(false)
   const { t } = useTranslation()
   const [location] = useLocation()
-  const [profile, setProfile] = useState<Profile | undefined>(cachedProfile)
+  const {profile,generation,message}=useSession()
   const [config, setConfig] = useState<ConfigWrapper>(new ConfigWrapper({}, new Map()))
   useEffect(() => {
     if (ref.current) return
-    const token = getCookie('token');
-    if (token) {
-      client.user.profile.get({
-        headers: headersWithAuth()
-      }).then(({ data, error }) => {
-        if (getCookie('token') !== token) return;
-        if (data && typeof data !== 'string') {
-          const nextProfile: Profile = {
-            id: data.id,
-            avatar: data.avatar || '',
-            permission: data.permission,
-            canWrite: data.canWrite,
-            role: data.role === 'owner' || data.role === 'trusted' ? data.role : 'member',
-            name: data.username
-          };
-          if (nextProfile.id !== accountIdFromToken(token)) return;
-          setProfile(nextProfile)
-          localStorage.setItem(LIFE_PROFILE_CACHE, JSON.stringify(nextProfile))
-        } else if (Number(error?.status) === 401 || Number(error?.status) === 403) {
-          removeCookie('token')
-          localStorage.removeItem(LIFE_PROFILE_CACHE)
-          setProfile(undefined)
-        }
-      })
-    }
     const config = sessionStorage.getItem('config')
     if (config) {
       const configObj = JSON.parse(config)
@@ -83,12 +48,13 @@ function App() {
     ref.current = true
   }, [])
   return (
-    <ProfileContext.Provider value={profile}><SiteAvatarProvider>
+    <ProfileContext.Provider value={profile}><SiteAvatarProvider key={generation}>
     <AppearanceShell area={location === '/' ? 'home' : 'inner'}
       className={location === '/' ? 'site-shell--home' : location.startsWith('/life') ? 'site-shell--life' : 'site-shell--blog'}>
       <ClientConfigContext.Provider value={config}>
           <Fragment key={profile?.id??"anonymous"}>
-            {profile&&profile.role!=='member'&&<Suspense fallback={null}><ReminderHost owner={profile.id}/></Suspense>}
+            {message&&<p role="status" className="mx-auto w-[88%] pt-4">{message}</p>}
+            {profile&&profile.role!=='member'&&<Suspense fallback={null}><ReminderHost owner={profile.id}/><LifeSyncHost owner={profile.id}/></Suspense>}
             <Suspense fallback={<div className="route-loading" role="status">正在打开…</div>}>
             <Switch>
             <Route path="/"><HomePage /></Route>

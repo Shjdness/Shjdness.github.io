@@ -1,7 +1,7 @@
 import { t } from "i18next";
 import { useCallback, useState } from "react";
 import ReactModal from "react-modal";
-import { setCookie } from "typescript-cookie";
+import { installSession } from "../utils/session";
 import { Button, ButtonWithLoading } from "../components/button";
 import { Icon } from "../components/icon";
 import { Input } from "../components/input";
@@ -28,7 +28,7 @@ export function useLoginModal(onClose?: () => void) {
             setError(message)
             return
         }
-        setCookie('token', data.token, { expires: 7, sameSite: 'lax', secure: true })
+        installSession(data.token)
         setIsOpened(false)
         onClose?.()
         window.location.reload()
@@ -63,7 +63,7 @@ export function useLoginModal(onClose?: () => void) {
             >
                 <div className="glass-panel rounded-3xl bg-w w-[min(92vw,26rem)] flex flex-col items-center p-6 gap-5 t-primary">
                     <div className="flex w-full items-center gap-3">
-                        <img src="/guest-avatar.jpg" alt="悲若兮" className="h-14 w-14 rounded-2xl object-cover border border-white/30" />
+                        <img src="/guest-avatar-thumb.jpg" alt="悲若兮" className="h-14 w-14 rounded-2xl object-cover border border-white/30" />
                         <div>
                             <p className="text-xl font-semibold">{t('login.guest.name')}</p>
                             <p className="text-xs t-secondary">{process.env.DESCRIPTION}</p>

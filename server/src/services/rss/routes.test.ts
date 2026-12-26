@@ -34,6 +34,49 @@ beforeEach(()=>{
 });
 
 describe('RSS routes and actual query composition',()=>{
+  it('paginates the initial unread boundary by arrival ID without sweeping later rows',async()=>{
+    const db=Container.get<any>(envToken).DB;
+    await db.prepare(`WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<1001)
+      INSERT INTO rss_items(owner_id,subscription_id,external_id,title,url,published_at)
+      SELECT 1,1,'test-'||n,'video','https://example.org',1 FROM ids`).run();
+    const get=(query='')=>service.handle(new Request('http://localhost/rss/read-scope'+query));
+    const first=await (await get()).json() as any;
+    expect(first.entries).toHaveLength(1000);
+    expect(first.next).toBe(first.entries[999].id);
+    await db.prepare(`INSERT INTO rss_items(owner_id,subscription_id,external_id,title,url,published_at)
+      VALUES(1,1,'arrived-later','video','https://example.org',1)`).run();
+    const more=await get('?through='+first.through+'&after='+first.next);
+    expect(more.status,await more.clone().text()).toBe(200);
+    const last=await more.json() as any;
+    expect(last.next).toBeNull();
+    expect(last.entries.map((row:{externalId:string})=>row.externalId)).toEqual(['test-1000','test-1001']);
+  });
+  it('acknowledges only the five confirmed rows, preserving later arrivals, stars and explicit unread choices',async()=>{
+    const db=Container.get<any>(envToken).DB;
+    const add=(key:string)=>db.prepare(`INSERT INTO rss_items(owner_id,subscription_id,external_id,title,url,published_at)
+      VALUES(1,1,?,'older publication','https://example.org',1)`).bind(key).run();
+    const post=(path:string,body:unknown)=>service.handle(new Request('http://localhost/rss/items/'+path,{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)
+    }));
+    for(let i=0;i<4;i++)await add('fixture'+i);
+    const {entries,ownerId}=await (await service.handle(new Request('http://localhost/rss/read-scope'))).json() as any;
+    expect(entries).toHaveLength(5);
+    expect((await post('mark-all-read',{})).status).toBe(409);
+    expect((await post('read-scope',{ownerId:2,entries})).status).toBe(403);
+    await add('older-but-new-1');await add('older-but-new-2');
+    await post('2',{starred:true});
+    const countUnread=async()=> (await db.prepare('SELECT count(*) AS n FROM rss_items WHERE owner_id=1 AND read=0').first()).n;
+    expect(await countUnread()).toBe(7);
+    const result=await post('read-scope',{ownerId,entries});
+    expect(result.status,await result.clone().text()).toBe(200);
+    expect(await result.json()).toMatchObject({acknowledged:5});
+    expect(await countUnread()).toBe(2);
+    await post('2',{read:false});
+    await post('read-scope',{ownerId,entries});
+    expect(await countUnread()).toBe(3);
+    expect(await db.prepare('SELECT read,starred FROM rss_items WHERE id=2').first()).toMatchObject({read:0,starred:1});
+    expect(await db.prepare('SELECT read FROM rss_items WHERE owner_id=2').first()).toMatchObject({read:0});
+  });
   it('renews signed leases through the automation credential without polling or changing feed items',async()=>{
     const env=Container.get<any>(envToken);env.JWT_SECRET='test-only-jwt';
     const body=JSON.stringify({offset:0,limit:5});

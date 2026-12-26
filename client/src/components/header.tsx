@@ -1,7 +1,7 @@
 import {useSiteAvatar} from './site-avatar';
 import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { removeCookie } from "typescript-cookie";
+import { signOut, signOutOthers } from '../utils/session';
 import { Link, useLocation, useSearch } from "wouter";
 import { useLoginModal } from "../hooks/useLoginModal";
 import { ProfileContext } from "../state/profile";
@@ -19,6 +19,14 @@ export function Header({ children }: { children?: React.ReactNode }) {
     const current = spaces.find(space => space.selected);
     const avatar=useSiteAvatar();
     const menu=useRef<HTMLDetailsElement>(null);
+    const [revoking,setRevoking]=useState(false);
+    const [result,setResult]=useState('');
+    const revokeOthers=async()=>{
+        if(revoking||!window.confirm('退出其他设备上的登录？本次登录将保留。离线设备已保存的本机内容无法远程清除。'))return;
+        setRevoking(true);setResult('');
+        const done=await signOutOthers();
+        setRevoking(false);setResult(done?'其他登录已撤销。':'暂未确认撤销，请联网重试。');
+    };
     const { LoginModal, setIsOpened } = useLoginModal();
     const close=()=>{if(menu.current)menu.current.open=false;};
     useEffect(()=>{
@@ -59,7 +67,12 @@ export function Header({ children }: { children?: React.ReactNode }) {
                 <AppearanceButton label="外观与背景" />
                 {profile ? <>
                     <LocalClock />
-                    <button type="button" onClick={()=>{removeCookie('token');localStorage.removeItem('shjdshy-life-profile');window.location.reload();}}>
+                    {profile.session?.canRevokeOthers&&<button type="button" disabled={revoking} onClick={()=>void revokeOthers()}>
+                        {revoking?'正在撤销…':'退出其他设备'}
+                    </button>}
+                    {profile.session?.legacy&&<p className="text-sm w-44">重新登录后可管理其他设备。</p>}
+                    {result&&<p role="status" className="text-sm w-44">{result}</p>}
+                    <button type="button" onClick={()=>void signOut()}>
                         {profile.avatar&&<img width="24" height="24" src={profile.avatar} alt=""/>}退出登录
                     </button>
                 </> : <button type="button" onClick={()=>{close();setIsOpened(true)}}>{t('github_login')}</button>}

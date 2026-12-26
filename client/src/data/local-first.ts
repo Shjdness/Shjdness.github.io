@@ -1,9 +1,14 @@
 import { getCookie } from 'typescript-cookie';
 
 export type SyncEntity = 'event' | 'habit' | 'note' | 'basic' | 'todo' | 'pomodoro' | 'rss';
-export type SyncItem = { id?: number; ownerId?: number; entity: SyncEntity; action: string; payload: unknown; createdAt: number; retryCount: number; status: 'pending' | 'syncing' | 'failed' | 'conflict'; lastError?: string; remote?: unknown };
+export type SyncItem = { id?: number; ownerId?: number; entity: SyncEntity; action: string; payload: unknown; createdAt: number; retryCount: number; retryAt?:number; status: 'pending' | 'syncing' | 'failed' | 'conflict'; lastError?: string; remote?: unknown };
 export class SyncConflictError extends Error {constructor(public remote:unknown) {super('云端已有不同版本；本地内容已保留，请展开冲突处理');}}
 export class SyncPauseError extends Error {constructor(message:string,public retryAt:number) {super(message);}}
+export class SyncRequestError extends Error {
+  constructor(message:string,public status:number,public retryAt=0){super(message)}
+}
+export const legacyRssAction=(item:SyncItem)=>item.entity==='rss'&&item.action==='mark-all-read';
+export const reviewRssAction=(item:SyncItem)=>legacyRssAction(item)||(item.entity==='rss'&&item.status==='conflict');
 export const currentWritePause = () => Number(localStorage.getItem(`account:${currentAccountId()}:write-pause`)||0);
 export function pauseWrites(until:number, ownerId = currentAccountId()) {
   if (!Number.isSafeInteger(ownerId) || !ownerId || ownerId <= 0) return;
@@ -32,7 +37,7 @@ const scopedCacheKey = (key: string, ownerId = currentAccountId()) => {
   return ownerId ? accountStorageKey(key, ownerId) : null;
 };
 
-function openDatabase() {
+export function openDatabase() {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
@@ -79,7 +84,7 @@ export async function pendingMedia(owner:number){
       const entry=cursor.result;
       if(!entry)return;
       const k=String(entry.key);
-      if(k.startsWith(prefix)||k.startsWith('blog-note-draft:'))scan(entry.value.value);
+      if(k.startsWith(prefix)||k.startsWith('blog-note-draft:')||k.startsWith(accountStorageKey('note-history:',owner)))scan(entry.value.value);
       entry.continue();
     });
     return store.count();
@@ -184,7 +189,23 @@ export async function enqueueMutation<T = never>(
     }
     return store.add({ ownerId, entity, action, payload, createdAt: now, retryCount: 0, status: 'pending' } satisfies SyncItem);
   }, snapshot ? ['cache'] : []);
+  notifyQueue(ownerId);
+}
+
+function notifyQueue(ownerId:number|null) {
   window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
+  try {localStorage.setItem('life-queue-notice',JSON.stringify([ownerId,Date.now(),Math.random()]));} catch { /* foreground refresh also rechecks IndexedDB */ }
+}
+
+export async function retireUnknownRss(ownerId:number) {
+  if(currentAccountId()!==ownerId)throw Error('请切回原账号处理');
+  for(const item of (await getSyncQueue(ownerId)).filter(reviewRssAction)) {
+    if(!item.id)continue;
+    await setCached('life:conflict-archive:'+item.id,item,ownerId);
+    if(currentAccountId()!==ownerId)throw Error('账号已切换');
+    await storeRequest('sync_queue','readwrite',store=>store.delete(item.id!));
+  }
+  notifyQueue(ownerId);
 }
 
 export async function getSyncQueue(ownerId = currentAccountId()) {
@@ -200,7 +221,7 @@ export async function getLegacySyncQueueCount() {
   return queue.filter(item => item.ownerId === undefined).length;
 }
 
-export type SyncResult = { total: number; synced: number; failed: number; offline: boolean };
+export type SyncResult = { total: number; synced: number; failed: number; offline: boolean; retryAt?:number; authRequired?:boolean; leased?:boolean };
 
 type SyncQueueStorage = {
   markSyncing: (item: SyncItem) => Promise<void>;
@@ -215,10 +236,16 @@ export async function processSyncQueue(
   storage: SyncQueueStorage,
 ): Promise<SyncResult> {
   if (!online) return { total: queue.length, synced: 0, failed: queue.length, offline: true };
+  // Honor Retry-After even if a second tab takes the lock or the page reloads.
+  const paused=queue.find(row=>row.status==='failed'&&(row.retryAt??0)>Date.now());
+  if(paused)return {total:queue.length,synced:0,failed:queue.length,offline:false,retryAt:paused.retryAt};
   let synced = 0;
   let failed = 0;
+  let rssBlocked=false;
+  const retry:Partial<SyncResult>={};
   for (const item of queue) {
     if (!item.id) continue;
+    if(legacyRssAction(item)||(item.entity==='rss'&&rssBlocked))continue;
     if(item.status==='conflict') {failed++;continue;}
     try {
       await storage.markSyncing(item);
@@ -228,32 +255,66 @@ export async function processSyncQueue(
       } else {
         await storage.markFailed(item, '服务器未确认写入');
         failed += 1;
+        if(item.entity==='rss')rssBlocked=true;
       }
     } catch (error) {
-      await storage.markFailed(error instanceof SyncConflictError ? {...item,status:'conflict',remote:error.remote}:item, error instanceof Error ? error.message.slice(0, 240) : '同步失败');
-      failed += 1;
-      if(error instanceof SyncPauseError)break;
+      if(error instanceof SyncPauseError)retry.retryAt=error.retryAt;
+      if(error instanceof SyncRequestError){
+        if(error.status===401||error.status===403)retry.authRequired=true;
+        else if(error.status===429||error.retryAt)retry.retryAt=error.retryAt||Date.now()+30_000;
+      }
+      const saved:SyncItem=error instanceof SyncConflictError?{...item,status:'conflict',remote:error.remote}:
+        retry.retryAt?{...item,retryAt:retry.retryAt}:item;
+      await storage.markFailed(saved,error instanceof Error?error.message.slice(0,240):'同步失败');
+      failed++;
+      if(item.entity==='rss'&&!(error instanceof SyncConflictError))rssBlocked=true;
+      if(retry.authRequired||retry.retryAt)break;
     }
   }
-  return { total: queue.length, synced, failed, offline: false };
+  return { total: queue.length, synced, failed, offline: false,...retry };
 }
 
 export async function flushSyncQueue(send: (item: SyncItem) => Promise<boolean>): Promise<SyncResult> {
   const ownerId=currentAccountId();
   const run=async()=>flushOwnedQueue(send,ownerId);
-  return navigator.locks && ownerId ? navigator.locks.request(`life-sync:${ownerId}`,run) : run();
+  if(!ownerId||navigator.locks)return ownerId?navigator.locks.request(`life-sync:${ownerId}`,run):run();
+  // Browsers without Web Locks still serialize tabs in a single IDB transaction.
+  const key=accountStorageKey('life:sync-lease',ownerId),holder=crypto.randomUUID();
+  const lease=async(mode:'claim'|'renew'|'release')=>{
+    let held=false;
+    await storeRequest('cache','readwrite',store=>{
+      const request=store.get(key);
+      request.addEventListener('success',()=>{
+        const old=request.result?.value,now=Date.now();
+        if(old?.holder!==holder&&(mode!=='claim'||old?.until>now))return;
+        if(mode==='release')store.delete(key);
+        else store.put({key,value:{holder,until:now+60_000},updatedAt:now});
+        held=true;
+      });
+      return request;
+    });
+    return held;
+  };
+  if(!await lease('claim'))return {total:0,synced:0,failed:0,offline:false,leased:true};
+  const timer=window.setInterval(()=>void lease('renew').catch(()=>{}),20_000);
+  try{return await flushOwnedQueue(async item=>{
+    if(!await lease('renew'))throw new SyncPauseError('等待其他标签完成同步',Date.now()+5000);
+    return send(item);
+  },ownerId);}
+  finally{window.clearInterval(timer);await lease('release');}
 }
 
 async function flushOwnedQueue(send:(item:SyncItem)=>Promise<boolean>,ownerId:number|null):Promise<SyncResult> {
   if(currentAccountId()!==ownerId)throw Error('账号已切换，原账号离线记录已保留');
-  const queue = await getSyncQueue();
+  const queue = (await getSyncQueue(ownerId)).filter(item=>!legacyRssAction(item)&&item.status!=='conflict');
   if (!queue.length) return { total: 0, synced: 0, failed: 0, offline: !navigator.onLine };
   const result = await processSyncQueue(queue, navigator.onLine, send, {
     markSyncing: async item => { await storeRequest('sync_queue', 'readwrite', store => store.put({ ...item, status: 'syncing', lastError: undefined })); },
     remove: async id => { await storeRequest('sync_queue', 'readwrite', store => store.delete(id)); },
     markFailed: async (item, lastError) => { await storeRequest('sync_queue', 'readwrite', store => store.put({ ...item, retryCount: item.retryCount + 1, status: item.status==='conflict'?'conflict':'failed', lastError })); },
   });
-  window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
+  if(result.synced)notifyQueue(ownerId);
+  else window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
   return result;
 }
 

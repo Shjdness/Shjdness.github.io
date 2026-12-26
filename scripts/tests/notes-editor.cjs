@@ -90,7 +90,8 @@ const output=process.env.LIFE_OUTPUT;
       await delay(55);
     }
     await cdp.send('Input.insertText',{text:'试验'});
-    await delay(400);
+    // Separate the next input from the IME's 500 ms CodeMirror undo group even without screenshots.
+    await delay(700);
     await shot('typing');
     const report=await page.evaluate(()=>({
       same:window.firstImage===document.querySelector('.note-picture-widget img'),changes:window.statusChanges.length,
@@ -130,13 +131,13 @@ const output=process.env.LIFE_OUTPUT;
     await button('编辑');
     await page.focus('.cm-content');
     await shortcut('z');
-    await expectBody('试验开头');
+    await expectBody('Aabcdefghij试验开头');
     assert(await page.evaluate(()=>window.firstImage===document.querySelector('.note-picture-widget img')));
     console.log('split and undo checked');
 
     await page.click(img);
     await wait('dialog[open].note-image-dialog input');
-    await page.click('dialog[open].note-image-dialog input',{clickCount:3});
+    await page.click('dialog[open].note-image-dialog input',{count:3,clickCount:3});
     await page.keyboard.type('Revised');
     await button('更新说明');
     await wait('.note-picture-widget img[alt="Revised"]');

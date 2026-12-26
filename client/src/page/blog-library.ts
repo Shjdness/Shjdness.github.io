@@ -1,4 +1,5 @@
-export const articlePath='/blog/articles';
+import routes from '../site-routes.json';
+export const articlePath=routes.articles;
 export type ArticleView='latest'|'archive'|'gallery';
 
 export function articleView(query:URLSearchParams):ArticleView {

@@ -72,7 +72,7 @@ export const app = () => new Elysia({ aot: false })
     .use(LifeCheckinsService())
     .use(NotesService())
     .use(NotesBackupService())
-    .get('/notes-capabilities',()=>({workspace:1,backup:1,articleWorkspace:1,collections:1,saveCompatibility:1,monthSearch:1}))
+    .get('/notes-capabilities',()=>({workspace:1,backup:1,articleWorkspace:1,collections:1,saveCompatibility:1,monthSearch:1,privateSearch:1}))
     .get('/media-capabilities',async()=>{
         const env=getEnv();
         const schema=await env.DB.prepare("SELECT count(*) AS total FROM sqlite_master WHERE type='table' AND name IN ('note_media','note_media_refs')").first<{total:number}>();

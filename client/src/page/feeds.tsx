@@ -5,6 +5,7 @@ import { StellarIntro } from '../components/stellar';
 import { FeedCard } from '../components/feed_card';
 import { client } from '../main';
 import { siteName } from '../utils/constants';
+import {selectedTopics} from './public-topics';
 import { articleFilters,articleLink,articleView } from './blog-library';
 import '../styles/workspaces.css';
 
@@ -70,7 +71,7 @@ function ArticleList({search}:{search:string}) {
     useEffect(()=>{
         const controller=new AbortController();
         setFailed(false);
-        void client.feed.get({query:{page,limit,type:'normal',contentType:'normal',q:q||undefined,year:year||undefined,tag},
+        void client.feed.get({query:{page,limit,type:'normal',contentType:'normal',order:'updated',q:q||undefined,year:year||undefined,tag},
             fetch:{signal:controller.signal}})
             .then(({data,error})=>{
                 if(controller.signal.aborted)return;
@@ -81,14 +82,18 @@ function ArticleList({search}:{search:string}) {
     },[page,limit,q,year,tag,attempt]);
     const pinned=result?.data.filter(article=>article.top===1)??[];
     const ordinary=result?.data.filter(article=>article.top!==1)??[];
+    const topics=!q&&!tag&&!year&&page===1?selectedTopics(pinned):[];
     const render=(entries:Entry[])=>entries.map(({id,...entry})=>
         <FeedCard key={id} id={String(id)} {...entry} onTag={name=>navigate(articleLink(query,{tag:name,page:undefined}))}/>);
     return <section className="article-library-content" data-pinned={pinned.length>0&&ordinary.length>0} aria-label="文章列表">
         {failed?<p role="alert">文章暂时无法读取。 <button type="button" onClick={()=>retry(value=>value+1)}>重试</button></p>
             :!result?<p role="status">正在读取文章…</p>:result.size===0?<p>没有符合条件的文章。</p>:
                 <><p className="workspace-muted">{result.size} 篇文章</p>
+                    {topics.length>0&&<nav className="workspace-filters" aria-label="手选专题">
+                        <span>专题</span>{topics.map(name=><Link key={name} href={articleLink(new URLSearchParams(),{view:'archive',tag:name})}>{name.slice(3)}</Link>)}
+                    </nav>}
                     {!!pinned.length&&<section className="article-group"><h2>置顶</h2>{render(pinned)}</section>}
-                    {!!ordinary.length&&<section className="article-group"><h2>{q||tag||year?'文章列表':'最近文章'}</h2>{render(ordinary)}</section>}
+                    {!!ordinary.length&&<section className="article-group"><h2>{q||tag||year?'文章列表':'最近更新'}</h2>{render(ordinary)}</section>}
                     {!result.data.length&&<p>这一页暂无文章。</p>}
                 </>}
         <nav className="workspace-pagination" aria-label="文章分页">

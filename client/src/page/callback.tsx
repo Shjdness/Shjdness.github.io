@@ -1,12 +1,12 @@
 import { useEffect } from "react";
-import { setCookie } from "typescript-cookie";
+import { installSession } from "../utils/session";
 
 export function CallbackPage() {
     useEffect(() => {
         const token = new URLSearchParams(window.location.hash.slice(1)).get('token');
         if (token) {
             window.history.replaceState(null, '', '/callback');
-            setCookie('token', token, { expires: 7, path: '/', sameSite: 'lax', secure: window.location.protocol === 'https:' })
+            installSession(token)
             // Start a fresh App instance so the profile is always loaded for
             // the identity in the newly issued token.
             window.location.replace('/');

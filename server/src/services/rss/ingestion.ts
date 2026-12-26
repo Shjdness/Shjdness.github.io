@@ -46,7 +46,7 @@ export async function ingestVideos(db: D1Database, source: { id: number; ownerId
     if (old) updated++; else added++;
     statements.push(db.prepare(`INSERT INTO rss_items (owner_id,subscription_id,external_id,${contentFields.join(',')},created_at,updated_at,discovery_kind)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,external_id) DO UPDATE SET
-      ${contentFields.map(key => `${key}=excluded.${key}`).join(',')},updated_at=excluded.updated_at
+      ${contentFields.map(key => `${key}=excluded.${key}`).join(',')},updated_at=max(rss_items.updated_at+1,excluded.updated_at)
       WHERE ${contentFields.map(key => `rss_items.${key} IS NOT excluded.${key}`).join(' OR ')}`)
       .bind(source.ownerId, old?.subscription_id ?? source.id, video.externalId, ...contentFields.map(key => values[key]), now, now,kind));
   }

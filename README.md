@@ -1,18 +1,22 @@
-# Shjdshy · Blog & Life
+# Shjdshy · Blog、Life 与笔记
 
-这是 `shjdness.github.io` 的实际源码仓库。项目最初基于开源项目 Rin，现已演进为一个简体中文、静态优先的个人 Blog 与 Private Life 工作台。
+这是 `shjdness.github.io` 的实际源码仓库。网站基于开源项目 Rin 开发，提供公开阅读、私人日常安排和写作三个入口。
 
 ## 当前结构
 
 ```text
 Home
-├── Blog
-│   ├── 文章 / 时间轴 / 日记 / 备忘录 / 草稿 / 写作
-│   └── Gallery
-└── Life
-    ├── 总览 / 待办 / 习惯 / 日历 / 年历 / 番茄钟
-    └── RSS (YouTube)
+├── Blog  /blog/articles
+│   └── 最新 / 归档 / 影集 / 写文章 ↗
+├── Life  /life/todos
+│   └── 待办 / 日历 / 习惯 / 计划 / RSS / 数据
+└── 笔记  /blog/notes
+    └── 全部 / 日记 / 备忘录 / 文稿 / 云备份
 ```
+
+访客和普通成员仅看到 Blog 的公开阅读入口。站长和受信任的账号可访问 Life，写作权限决定笔记、写文章和计划入口。云备份仅向站长开放。服务端独立校验身份与权限。
+
+导航和 Pages 静态目录共用 [固定路径清单](client/src/site-routes.json)。新增或修改固定路径时同步更新 [应用路由](client/src/App.tsx)。构建后 `node scripts/pages-routes.cjs` 检查两者一致并为旧书签生成静态入口。动态文章和标签仍通过 `404.html` 打开，筛选、编辑与备份使用查询参数。
 
 ## 技术边界
 
@@ -36,10 +40,25 @@ Life 数据采用 Local-first：界面优先读取 IndexedDB，本地操作立�
 
 ```bash
 bun install --frozen-lockfile
+bun scripts/audit-runtime.ts
 node node_modules/vitest/vitest.mjs run
 bun run check
 bun run b
+node scripts/pages-routes.cjs
+node scripts/tests/asset-budget.cjs
 ```
+
+浏览器回归使用本地构建与合成账号。按 [Pages 工作流](.github/workflows/pages.yaml) 设置 `API_URL`、`AVATAR` 和 `PAGE_SIZE` 后再构建，运行测试前将 `EDGE_BIN` 与 `PUPPETEER_EXECUTABLE_PATH` 指向本机 Chrome 或 Edge 可执行文件。
+
+```bash
+node scripts/tests/notes-editor.cjs
+node scripts/tests/notes-recovery.cjs
+node scripts/tests/session-recovery.cjs
+node scripts/tests/stellar.cjs
+node scripts/tests/offline-worker.cjs
+```
+
+在另一终端运行 `python3 -m http.server 4173 --bind 127.0.0.1 --directory client/dist`，再执行 `node scripts/tests/pages-refresh.cjs` 与 `node scripts/tests/rss-reader.cjs`。静态预览保留目录跳转和缺失页面的真实响应。
 
 ## 许可与来源
 

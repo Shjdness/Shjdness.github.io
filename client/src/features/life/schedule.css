@@ -1,4 +1,8 @@
 .today-stack{display:grid;gap:1rem;min-width:0;grid-template-columns:minmax(0,1fr)}
+.today-jump{display:flex;gap:.35rem 1.5rem;align-items:baseline;flex-wrap:wrap;margin:-.7rem 0 1.3rem;color:var(--ink-muted)}
+.today-jump button{min-height:40px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.today-jump time{font-family:var(--numbers);color:var(--star)}
+.today-jump .life-task-overdue{color:var(--accent)}
 .daily-planner nav{flex-wrap:wrap}
 .daily-planner input[type=date]{width:auto;min-width:0;max-width:100%}
 .life-panel:has(.schedule-grid,.schedule-list){width:min(100%,72rem)}

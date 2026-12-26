@@ -110,6 +110,7 @@ html[data-color-mode] body .site-shell .notes-edit .notes-title input { backgrou
 .notes-backup-panel > label:has([type=checkbox]) { display:flex; align-items:center; gap:.55rem; }
 .notes-backup-panel > label [type=month] { width:fit-content; }
 .notes-backup-panel h2 { font-size:1.25rem; font-weight:700; }
+.notes-backup-panel > h2[tabindex]:focus { outline:none; color:var(--accent); }
 .notes-backup-panel ul { display: grid; gap: .35rem; max-height: 40vh; overflow: auto; }
 @media (max-width: 767px) {
     .notes-columns { display: block; }
@@ -125,19 +126,11 @@ html[data-color-mode] body .site-shell .notes-edit .notes-title input { backgrou
     .notes-document-split .notes-document-preview { margin-top:.45rem; }
 }
 
-.media-vault{margin:.6rem 0;padding:.7rem;border:1px solid #89999755;border-radius:14px;min-width:0;overflow-wrap:anywhere}
-.media-vault summary{cursor:pointer;font-weight:600}
-.media-vault[open] summary{color:var(--accent);margin-bottom:.6rem}
-.media-vault p,.media-vault label{font-size:.9rem;line-height:1.55}
-.media-vault output:not(:empty){padding:.55rem .65rem;margin:.6rem 0;background:color-mix(in srgb,var(--accent) 8%,transparent);border-radius:10px}
-.media-vault .media-actions button[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 11%,transparent)}
-.media-vault .media-actions button{min-height:2.5rem}
-.media-vault>label{display:block;margin:.6rem 0}
-@media(max-width:480px){.media-vault{padding:.6rem}.media-vault .media-actions button{font-size:.84rem;flex:1 1 auto}}
-.media-vault .media-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;margin-block:.65rem}
-.media-vault input[type=password],.media-vault input[type=file]{width:100%;min-width:0;max-width:100%;margin:.35rem 0}
-.media-vault .media-list{max-height:12rem;overflow:auto}
-.media-vault .media-list label{display:flex;gap:.55rem;align-items:center;min-height:40px}
-.media-vault .media-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.media-vault .media-list small{margin-left:auto;flex:none}
-.media-vault output{display:block;font-size:.91rem;line-height:1.6}
+.notes-recent { max-width:38rem; display:grid; align-content:start; gap:.75rem; margin:2rem auto; }
+.notes-recent h2 { font-size:1.2rem; font-weight:650; }
+.notes-recent a { color:var(--accent); width:fit-content; overflow-wrap:anywhere; }
+.notes-history summary { cursor:pointer; margin-block:.7rem; overflow-wrap:anywhere; }
+.notes-history pre,.notes-edit details pre { padding:.5rem 0; white-space:pre-wrap; overflow-wrap:anywhere; max-height:40vh; overflow:auto; }
+.note-merge { display:block; margin-block:.65rem; white-space:pre-wrap; }
+.note-merge input { margin-inline-end:.5rem; }
+.notes-reader .notes-draft-status { overflow-wrap:anywhere; }

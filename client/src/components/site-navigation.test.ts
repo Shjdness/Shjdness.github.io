@@ -1,11 +1,21 @@
 import { expect, it, vi } from 'vitest';
 import { siteNavigation, backupLink } from './site-navigation';
 import type { Profile } from '../state/profile';
+import routes from '../site-routes.json';
 
 vi.mock('../main',()=>({endpoint:'https://fixture.invalid'}));
 const owner:Profile = {id:7,avatar:'',name:'owner',role:'owner',permission:true,canWrite:true};
 const token = 'x.'+btoa(JSON.stringify({id:7}))+'.x';
 const sections = (path:string, search='') => siteNavigation(path,search,owner,token).find(item=>item.selected)!.sections;
+
+it('serves every navigation target directly on Pages, including query-only tabs',()=>{
+    const paths = new Set(Object.values(routes));
+    for (const space of siteNavigation('/','',owner,token)) {
+        for (const link of [space,...space.sections]) {
+            expect(paths.has(new URL(link.href,'https://fixture.invalid').pathname)).toBe(true);
+        }
+    }
+});
 
 it('keeps the public cover and header free of private shortcuts even on a stale session',()=>{
     const member:Profile = {...owner,role:'member',canWrite:false,permission:false};

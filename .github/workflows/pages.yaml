@@ -24,6 +24,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -66,8 +71,13 @@ jobs:
           for attempt in $(seq 1 36); do
             status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 "$API_URL/notes-backups/settings" || true)"
             capabilities="$(curl --fail --silent --max-time 15 "$API_URL/notes-capabilities" || true)"
-            if [ "$status" = "403" ] && echo "$capabilities" | grep -Fq '"articleWorkspace":1' && echo "$capabilities" | grep -Fq '"collections":1' && echo "$capabilities" | grep -Fq '"saveCompatibility":1' && echo "$capabilities" | grep -Fq '"monthSearch":1'; then break; fi
+            if [ "$status" = "403" ] && echo "$capabilities" | jq -se 'length == 1 and (.[0] | .articleWorkspace == 1 and .collections == 1 and .saveCompatibility == 1 and .monthSearch == 1 and .privateSearch == 1)' > /dev/null; then break; fi
             if [ "$attempt" = 36 ]; then echo 'Private notes API not ready' >&2; exit 1; fi
+            sleep 10
+          done
+          for attempt in $(seq 1 36); do
+            if curl --fail --silent --max-time 15 "$API_URL/user/sessions/capabilities" | jq -se 'length == 1 and .[0].revocation == 1' > /dev/null; then break; fi
+            if [ "$attempt" = 36 ]; then echo 'Session revocation not ready' >&2; exit 1; fi
             sleep 10
           done
           # This frontend needs the tag options route and its D1 migration.
@@ -94,7 +104,7 @@ jobs:
       - name: Check server types
         run: |
           for attempt in $(seq 1 36); do
-            if curl --fail --silent --max-time 15 "$API_URL/rss/capabilities" | grep -Fq '"version":3'; then break; fi
+            if curl --fail --silent --max-time 15 "$API_URL/rss/capabilities" | jq -se 'length == 1 and .[0].version == 3 and .[0].readScope == 1' > /dev/null; then break; fi
             if [ "$attempt" = 36 ]; then echo 'RSS history API not ready' >&2; exit 1; fi
             sleep 10
           done
@@ -120,17 +130,31 @@ jobs:
           test -n "$API_URL"
           grep -R --fixed-strings --quiet "$API_URL" client/dist/assets
 
-      - name: Add single-page-app fallback
+      - name: Prepare Pages routes and check asset budgets
         run: |
-          cp client/dist/index.html client/dist/404.html
-          for route in "" articles timeline gallery notes notes/diary notes/memo notes/articles notes/draft notes/article-drafts notes/published writing drafts diary memos; do
-            mkdir -p "client/dist/blog/$route"
-            cp client/dist/index.html "client/dist/blog/$route/index.html"
-          done
-          for route in "" todos habits calendar plans reports year focus-history check-in pomodoro data rss; do
-            mkdir -p "client/dist/life/$route"
-            cp client/dist/index.html "client/dist/life/$route/index.html"
-          done
+          node scripts/pages-routes.cjs
+          node scripts/tests/asset-budget.cjs
+
+      - name: Check browser workflows on the production build
+        timeout-minutes: 12
+        env:
+          WORKSPACE_QA_URL: http://127.0.0.1:4173
+        run: |
+          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || node -p "require('puppeteer').executablePath()")"
+          test -x "$chrome"
+          export EDGE_BIN="$chrome" PUPPETEER_EXECUTABLE_PATH="$chrome"
+          node scripts/tests/notes-editor.cjs
+          node scripts/tests/notes-recovery.cjs
+          node scripts/tests/session-recovery.cjs
+          node scripts/tests/stellar.cjs
+          node scripts/tests/offline-worker.cjs
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory client/dist &
+          preview=$!
+          trap 'kill "$preview" || true' EXIT
+          curl --fail --silent --show-error --retry 6 --retry-connrefused --retry-delay 1 "$WORKSPACE_QA_URL/" > /dev/null
+          node scripts/tests/pages-refresh.cjs
+          node scripts/tests/media-archive.cjs
+          node scripts/tests/rss-reader.cjs
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3

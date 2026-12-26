@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/d1';
-import { decodeJwt, jwtVerify } from 'jose';
+import { decodeJwt, jwtVerify, SignJWT } from 'jose';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as schema from '../db/schema';
 import { runRequestContext } from '../utils/di';
@@ -40,7 +40,16 @@ function fixture() {
       },
     };
   };
-  const raw = { prepare } as any;
+  const batch=async(statements:ReturnType<typeof prepare>[])=>{
+    sqlite.exec('BEGIN');
+    try {
+      const result=[];
+      for(const statement of statements)result.push(await statement.all());
+      sqlite.exec('COMMIT');
+      return result;
+    }catch(error){sqlite.exec('ROLLBACK');throw error;}
+  };
+  const raw = { prepare,batch } as any;
   const db = drizzle(raw, { schema });
   const env = {
     DB: raw,
@@ -51,8 +60,8 @@ function fixture() {
     OWNER_GITHUB_ID: String(githubId),
   } as any;
   const service = runRequestContext(env, db, () => UserService());
-  const call = (path: string, headers?: Record<string, string>) => runRequestContext(env, db, () =>
-    service.handle(new Request(`https://worker.invalid${path}`, { headers })));
+  const call = (path: string, headers?: Record<string, string>,method='GET') => runRequestContext(env, db, () =>
+    service.handle(new Request(`https://worker.invalid${path}`, { headers,method })));
   const oauth = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init);
     if (request.url === 'https://github.com/login/oauth/access_token' && request.method === 'POST') {
@@ -89,6 +98,41 @@ function fixture() {
   };
   return { sqlite, env, call, login, oauth };
 }
+
+it('revokes only the current login, or all other sessions including legacy tokens of the same account',async()=>{
+  const f=fixture();
+  try{
+    const [a,b]=[await f.login(),await f.login()];
+    expect(a).not.toBe(b);
+    const sign=(id:number,jti?:string)=>new SignJWT({id,jti}).setProtectedHeader({alg:'HS256'}).setExpirationTime('1h')
+      .sign(new TextEncoder().encode(f.env.JWT_SECRET));
+    const old=await sign(1),other=await sign(2);
+    f.sqlite.exec("INSERT INTO users(id,username,openid,permission) VALUES(2,'other','guest:test',2)");
+    const auth=(token:string)=>({Authorization:'Bearer '+token});
+    const get=(token:string)=>f.call('/user/profile',auth(token));
+    const end=(token:string,others=false)=>f.call('/user/sessions/logout'+(others?'-others':''),auth(token),'POST');
+    const profile=await (await get(a)).json();
+    expect(profile).toMatchObject({session:{version:1,legacy:false,canRevokeOthers:true}});
+    expect(JSON.stringify(profile)).not.toContain(decodeJwt(a).jti);
+    expect(await (await get(old)).json()).toMatchObject({session:{legacy:true,canRevokeOthers:false}});
+    expect((await get(await sign(1,crypto.randomUUID()))).status).toBe(403);
+    expect((await end(old,true)).status).toBe(403);
+    expect((await end('invalid')).status).toBe(401);
+    expect((await end(b)).status).toBe(200);
+    expect((await get(b)).status).toBe(403);
+    expect((await get(a)).status).toBe(200);
+    const c=await f.login();
+    expect((await end(a,true)).status).toBe(200);
+    expect((await end(c,true)).status).toBe(401);
+    expect((await get(c)).status).toBe(403);
+    expect((await get(old)).status).toBe(403);
+    expect((await get(a)).status).toBe(200);
+    expect((await get(await f.login())).status).toBe(200);
+    expect((await get(other)).status).toBe(200);
+    expect((await end(other)).status).toBe(200);
+    expect((await get(other)).status).toBe(403);
+  }finally{f.sqlite.close();}
+});
 
 for (const scenario of [
   { name: 'a new account', rows: [], owner: 1 },

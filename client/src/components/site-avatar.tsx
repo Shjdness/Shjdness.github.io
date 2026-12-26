@@ -3,7 +3,8 @@ import {endpoint} from '../main';
 import {headersWithAuth} from '../utils/auth';
 import {ProfileContext} from '../state/profile';
 
-const fallback=process.env.AVATAR||'/avatar.jpg';
+const fallback=process.env.AVATAR && !['/avatar.jpg','https://shjdness.github.io/avatar.jpg'].includes(process.env.AVATAR)
+    ? process.env.AVATAR : '/avatar-thumb.jpg';
 const source=()=>endpoint+'/site-avatar';
 const SiteAvatar=createContext<{image:string|null;update:(next:string|null)=>void}>({image:null,update:()=>{}});
 export const useSiteAvatar=()=>useContext(SiteAvatar).image||fallback;

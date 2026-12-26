@@ -1,5 +1,5 @@
 import { endpoint } from '../../main';
-import { accountIdFromToken, currentWritePause, pauseWrites, SyncPauseError,SyncConflictError } from '../../data/local-first';
+import { accountIdFromToken, currentWritePause, pauseWrites, SyncPauseError,SyncConflictError,SyncRequestError } from '../../data/local-first';
 import { getCookie } from 'typescript-cookie';
 
 export type LifeSection = 'todos' | 'habits' | 'calendar' | 'rss' | 'reports' | 'check-in' | 'plans' | 'data';
@@ -12,7 +12,7 @@ export type LifeTodo = { id: number; content: string; type: TodoType; completed:
 export type PomodoroSession = { id: number; startedAt: Date; endedAt: Date; focusMinutes: number; roundIndex: number; completed: number; taskName?: string; todoId?: number | null; completedEarly?: number };
 export type RssSubscription = { id: number; feedUrl: string; sourceUrl: string; title: string; alias: string; description: string; category: string; provider: string; platform: string; siteUrl: string; favicon: string; lastFetchedAt: Date | null; lastError: string; historyPolicy?: string; historyReason?: string; historyStatus?: string; historyError?: string };
 export type RssGroup = { id: number; name: string; sortOrder: number };
-export type RssItem = { id: number; subscriptionId: number; externalId?: string; title: string; url: string; summary: string; author: string; publishedAt: Date; publishedPrecision?: string; read: number; starred: number; readAt?: Date | null; starredAt?: Date | null; embedUrl: string; thumbnailUrl: string };
+export type RssItem = { id: number; subscriptionId: number; externalId?: string; updatedAt?: Date|string; title: string; url: string; summary: string; author: string; publishedAt: Date; publishedPrecision?: string; read: number; starred: number; readAt?: Date | null; starredAt?: Date | null; embedUrl: string; thumbnailUrl: string };
 export type RssData = { subscriptions: RssSubscription[]; groups?: RssGroup[]; years?: string[]; items: RssItem[]; counts: { all: number; unread: number; starred: number }; page?: { limit: number; offset: number; total: number; hasMore: boolean } };
 export type RssStorage = { backend: { usedBytes: number; limitBytes: number | null; measured?: boolean }; rssBytes: number; items?: number; metrics?: Array<{kind:string;added:number;updated:number;unchanged:number;rowsRead:number;rowsWritten:number;sizeBefore?:number;sizeAfter?:number}>; local?: { usedBytes: number; limitBytes: number } };
 export type RssActivity = { id: number; title: string; url: string; readAt: Date | null; starredAt: Date | null };
@@ -102,7 +102,12 @@ export async function lifeApi<T>(path: string, init?: RequestInit, timeoutOverri
       if (response.status === 409 && (path.startsWith('/life/basics') || path==='/life/events')) {
         throw new SyncConflictError(detail ?? { message: '每日事项需要核对，原始内容已保留' });
       }
-      throw new Error(detail?.message || text || `Request failed: ${response.status}`);
+      if (response.status===404 && detail?.code==='RSS_ITEM_GONE' && path.startsWith('/rss/items/')) {
+        throw new SyncConflictError(detail);
+      }
+      const retry = response.headers?.get('Retry-After');
+      const retryAt = retry ? (/^\d+$/.test(retry)?Date.now()+Number(retry)*1000:Date.parse(retry)) : 0;
+      throw new SyncRequestError(detail?.message || text || `Request failed: ${response.status}`,response.status,Number.isFinite(retryAt)?retryAt:0);
     }
     assertSession();
     const trimmed = text.trim();

@@ -52,6 +52,11 @@ export async function rememberNoteImage(owner:number,token:string,file:File,id:s
     return {src:mediaPath(id),alt:name};
 }
 
+export async function pendingNoteImages(owner:number,ids:string[]){
+    const rows=await Promise.all(ids.slice(0,maxNoteImages).map(id=>getCached<LocalImage>(localKey(owner,id),owner)));
+    return ids.filter((_,i)=>rows[i]?.value?.file&&!rows[i]?.value?.synced);
+}
+
 export async function uploadNoteImages(owner:number,token:string,content:string) {
     await uploadImageIds(owner,token,noteImageIds(content));
 }

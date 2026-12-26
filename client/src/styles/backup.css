@@ -1,0 +1,26 @@
+.backup-guide,.backup-drill { min-width:0; max-width:100%; overflow-wrap:anywhere; line-height:1.7; font-size:.92rem; }
+.backup-guide p,.backup-drill p { margin:.35rem 0; }
+.backup-guide details,.backup-drill,.life-backup-row .media-vault { margin-top:.85rem; }
+.backup-guide summary,.backup-drill summary,.life-backup-row summary { max-width:100%; cursor:pointer; font-weight:600; }
+.backup-guide a,.backup-drill a { color:var(--accent); text-decoration:underline; text-underline-offset:.2em; }
+.backup-guide label,.backup-drill label { display:grid; margin:.6rem 0; gap:.25rem; }
+.backup-guide input,.backup-drill input,.life-backup-controls label,.life-backup-controls input { min-width:0; max-width:100%; }
+.backup-guide input,.backup-drill input { width:min(100%,24rem); padding:.45rem; color:inherit; background:color-mix(in srgb,currentColor 6%,transparent); }
+.backup-guide button,.backup-drill button { padding:.5rem .6rem; margin-right:.5rem; color:var(--accent); }
+.backup-guide button:disabled,.backup-drill button:disabled { opacity:.55; }
+.media-vault{margin:.6rem 0;padding-block:.7rem;min-width:0;overflow-wrap:anywhere}
+.media-vault summary{cursor:pointer;font-weight:600}
+.media-vault[open] summary{color:var(--accent);margin-bottom:.6rem}
+.media-vault p,.media-vault label{font-size:.9rem;line-height:1.55}
+.media-vault output:not(:empty){padding:.55rem .65rem;margin:.6rem 0;background:color-mix(in srgb,var(--accent) 8%,transparent);border-radius:10px}
+.media-vault .media-actions button[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 11%,transparent)}
+.media-vault .media-actions button{min-height:2.5rem}
+.media-vault>label{display:block;margin:.6rem 0}
+@media(max-width:480px){.media-vault{padding-block:.6rem}.media-vault .media-actions button{font-size:.84rem;flex:1 1 auto}}
+.media-vault .media-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;margin-block:.65rem}
+.media-vault input[type=password],.media-vault input[type=file]{width:100%;min-width:0;max-width:100%;margin:.35rem 0}
+.media-vault .media-list{max-height:12rem;overflow:auto}
+.media-vault .media-list label{display:flex;gap:.55rem;align-items:center;min-height:40px}
+.media-vault .media-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.media-vault .media-list small{margin-left:auto;flex:none}
+.media-vault output{display:block;font-size:.91rem;line-height:1.6}

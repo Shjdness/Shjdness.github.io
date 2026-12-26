@@ -584,16 +584,50 @@ export function RssService() {
           return result;
         },
       )
-      .post("/items/mark-all-read", async ({ uid, lifeAccess, set }) => {
+      // Older offline actions have no boundary. Even an old tab must never
+      // clear articles that arrived since the original confirmation.
+      .post("/items/mark-all-read", ({ uid, lifeAccess, set }) => {
         if (!requireLife({ uid, lifeAccess, set }))
           return "Private Life access is required";
-        const now = new Date();
-        await db
-          .update(rssItems)
-          .set({ read: 1, readAt: now, updatedAt: now })
-          .where(and(eq(rssItems.ownerId, uid!), eq(rssItems.read, 0)));
-        return "OK";
+        set.status = 409;
+        return {code:'RSS_SCOPE_REQUIRED', message:'请刷新 RSS，重新选择未读范围。'};
       })
+      .get("/read-scope", async ({uid, lifeAccess, query, set}) => {
+        if (!requireLife({uid, lifeAccess, set})) return "Private Life access is required";
+        const raw = getEnv().DB;
+        const through = query.through ?? (await raw.prepare(
+          'SELECT coalesce(max(id),0) AS boundary FROM rss_items WHERE owner_id=?'
+        ).bind(uid!).first<{boundary:number}>())!.boundary;
+        const page = await raw.prepare(`SELECT id,external_id AS externalId,updated_at AS revision
+          FROM rss_items WHERE owner_id=? AND read=0 AND id>? AND id<=? ORDER BY id LIMIT 1001`)
+          .bind(uid!,query.after??0,through).all<{id:number;externalId:string;revision:number}>();
+        const entries=page.results.slice(0,1000);
+        return {ownerId:uid!,through,entries,next:page.results.length>1000?entries[999].id:null};
+      },{query:t.Object({
+        through:t.Optional(t.Integer({minimum:0,maximum:Number.MAX_SAFE_INTEGER})),
+        after:t.Optional(t.Integer({minimum:0,maximum:Number.MAX_SAFE_INTEGER}))
+      })})
+      .post("/items/read-scope", async ({uid,lifeAccess,set,body}) => {
+        if (!requireLife({uid,lifeAccess,set}) || body.ownerId!==uid) {
+          set.status=403;return "Private Life access is required";
+        }
+        // One bound JSON array avoids the D1 parameter limit. Both identity
+        // and revision must still match, including on a lost-ack retry.
+        const result=await getEnv().DB.prepare(`UPDATE rss_items
+          SET read=1,read_at=unixepoch(),updated_at=max(updated_at+1,unixepoch())
+          WHERE owner_id=? AND read=0 AND (id,external_id,updated_at) IN (
+            SELECT json_extract(value,'$.id'),json_extract(value,'$.externalId'),
+              json_extract(value,'$.revision') FROM json_each(?)
+          )`).bind(uid,JSON.stringify(body.entries)).run();
+        return {acknowledged:body.entries.length,changed:result.meta.changes};
+      },{body:t.Object({
+        ownerId:t.Integer({minimum:1,maximum:Number.MAX_SAFE_INTEGER}),
+        entries:t.Array(t.Object({
+          id:t.Integer({minimum:1,maximum:Number.MAX_SAFE_INTEGER}),
+          externalId:t.String({minLength:1,maxLength:256}),
+          revision:t.Integer({minimum:0,maximum:Number.MAX_SAFE_INTEGER})
+        }),{minItems:1,maxItems:400})
+      })})
       .post(
         "/items/:id",
         async ({ uid, lifeAccess, set, params, body }) => {
@@ -605,9 +639,9 @@ export function RssService() {
               eq(rssItems.ownerId, uid!),
             ),
           });
-          if (!item) {
+          if (!item || (body.externalId!==undefined && body.externalId!==item.externalId)) {
             set.status = 404;
-            return "条目不存在";
+            return {code:'RSS_ITEM_GONE',message:'原 RSS 条目已不可用'};
           }
           const now = new Date();
           await db
@@ -625,15 +659,17 @@ export function RssService() {
                     starred: body.starred ? 1 : 0,
                     starredAt: body.starred ? item.starredAt || now : null,
                   }),
-              updatedAt: now,
+              // A star alone is independent of the pending read snapshot.
+              ...(body.read===undefined?{}:{updatedAt:sql`max(${rssItems.updatedAt}+1,unixepoch())`}),
             })
-            .where(eq(rssItems.id, item.id));
+            .where(and(eq(rssItems.ownerId,uid!),eq(rssItems.id,item.id),eq(rssItems.externalId,item.externalId)));
           return "OK";
         },
         {
           body: t.Object({
             read: t.Optional(t.Boolean()),
             starred: t.Optional(t.Boolean()),
+            externalId:t.Optional(t.String({minLength:1,maxLength:256})),
           }),
         },
       )

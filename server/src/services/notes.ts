@@ -114,6 +114,63 @@ async function invalidatePublicNote(id:number, alias:string|null) {
     if (alias) await cache.delete('feed_'+alias, false);
 }
 
+const listSchema=t.Object({
+    view: t.Optional(t.Union([kind,t.Literal('all'),t.Literal('draft'),t.Literal('articles'),t.Literal('article-drafts'),t.Literal('published')])),
+    articleStatus:t.Optional(t.Union([t.Literal('unpublished'),t.Literal('published')])),includeDrafts:t.Optional(t.Literal('1')),
+    day: t.Optional(date),month:t.Optional(month),tag: t.Optional(t.String({maxLength:64})), group: t.Optional(t.String({maxLength:64})), q: t.Optional(t.String({maxLength:120})),
+    after: t.Optional(t.String({pattern:'^-?\\d{1,15}:-?\\d{1,15}:[1-9]\\d{0,14}$'})),
+});
+async function listNotes(raw:D1Database,uid:number,query:typeof listSchema.static,set:{status?:number|string}){
+    const view = query.view ?? 'all';
+    const articleView = view === 'articles' || view === 'article-drafts' || view === 'published';
+    const where = [articleView ? articleScope : notesScope];
+    if (view === 'draft' || view === 'article-drafts' || (view === 'articles' && query.articleStatus === 'unpublished')) where.push('n.draft=1');
+    else if (view === 'published' || (view === 'articles' && query.articleStatus === 'published') ||
+        (!articleView && query.includeDrafts !== '1')) where.push('n.draft=0');
+    const args: unknown[] = [uid];
+    const order = view === 'diary' ? 'created_at' : 'updated_at';
+    if (view === 'diary' || view === 'memo') { where.push('n.kind=?'); args.push(view); }
+    if (query.month) {
+        const start = dayStart(query.month+'-01');
+        if (start === undefined || query.day) {set.status=400;return {error:'month'};}
+        const next = new Date(query.month+'-01T00:00:00Z');
+        next.setUTCMonth(next.getUTCMonth()+1);
+        const end = next.getTime()/1000-8*3600;
+        where.push('n.created_at>=? AND n.created_at<?');args.push(start,end);
+    } else if (query.day) {
+        const start = dayStart(query.day);
+        if (start === undefined) { set.status = 400; return; }
+        where.push('n.created_at>=? AND n.created_at<?'); args.push(start, start + 86400);
+    }
+    if (query.tag?.trim()) {
+        where.push(matchingTag('h.name=?')); args.push(query.tag.trim());
+    }
+    if (query.group?.trim()) {
+        where.push(matchingTag('h.name=?')); args.push(query.group.trim());
+    }
+    if (query.q?.trim()) {
+        const term = query.q.trim();
+        where.push(`(instr(lower(n.title),lower(?))>0 OR instr(lower(n.content),lower(?))>0
+            OR instr(date(n.created_at, 'unixepoch', '+8 hours'),?)>0 OR ${matchingTag('instr(lower(h.name),lower(?))>0')})`);
+        args.push(term, term, term, term);
+    }
+    if (query.after) {
+        const [pinned, time, id] = query.after.split(':').map(Number);
+        if (![pinned,time,id].every(Number.isSafeInteger)) { set.status = 400; return; }
+        where.push(`(n.top,n.${order},n.id)<(?,?,?)`); args.push(pinned,time,id);
+    }
+    const { results } = await raw.prepare(`SELECT n.id,n.kind,n.title,n.top,n.draft,n.created_at,n.updated_at,
+        substr(n.content,1,140) AS excerpt,${tagsSql} AS tags FROM feeds n WHERE ${where.join(' AND ')}
+        ORDER BY n.top DESC,n.${order} DESC,n.id DESC LIMIT 31`).bind(...args)
+        .all<Omit<PrivateNote, 'content' | 'summary' | 'alias'> & { excerpt: string }>();
+    const last = results[29];
+    return { notes: results.slice(0,30).map(row => ({
+        id: row.id, kind: row.kind, title: row.title ?? '', excerpt: row.excerpt, pinned: Boolean(row.top),
+        draft: Boolean(row.draft), tags: JSON.parse(row.tags) as string[],
+        day: shanghaiDay(row.created_at * 1000), updatedAt: row.updated_at,
+    })), next: results.length > 30 ? `${last.top}:${last[order]}:${last.id}` : null };
+}
+
 export function NotesService() {
     const db = getDB();
     const raw = getEnv().DB;
@@ -127,62 +184,14 @@ export function NotesService() {
         if(code==='PARSE') {set.status=400;return {error:'format'};}
     })
     .group('/notes', group => group
-        .get('/', async ({ uid, writer, query, set }) => {
-            if (!uid || !writer) { set.status = 403; return; }
-            const view = query.view ?? 'all';
-            const articleView = view === 'articles' || view === 'article-drafts' || view === 'published';
-            const where = [articleView ? articleScope : notesScope];
-            if (view === 'draft' || view === 'article-drafts' || (view === 'articles' && query.articleStatus === 'unpublished')) where.push('n.draft=1');
-            else if (view === 'published' || (view === 'articles' && query.articleStatus === 'published') ||
-                (!articleView && query.includeDrafts !== '1')) where.push('n.draft=0');
-            const args: unknown[] = [uid];
-            const order = view === 'diary' ? 'created_at' : 'updated_at';
-            if (view === 'diary' || view === 'memo') { where.push('n.kind=?'); args.push(view); }
-            if (query.month) {
-                const start = dayStart(query.month+'-01');
-                if (start === undefined || query.day) {set.status=400;return {error:'month'};}
-                const next = new Date(query.month+'-01T00:00:00Z');
-                next.setUTCMonth(next.getUTCMonth()+1);
-                const end = next.getTime()/1000-8*3600;
-                where.push('n.created_at>=? AND n.created_at<?');args.push(start,end);
-            } else if (query.day) {
-                const start = dayStart(query.day);
-                if (start === undefined) { set.status = 400; return; }
-                where.push('n.created_at>=? AND n.created_at<?'); args.push(start, start + 86400);
-            }
-            if (query.tag?.trim()) {
-                where.push(matchingTag('h.name=?')); args.push(query.tag.trim());
-            }
-            if (query.group?.trim()) {
-                where.push(matchingTag('h.name=?')); args.push(query.group.trim());
-            }
-            if (query.q?.trim()) {
-                const term = query.q.trim();
-                where.push(`(instr(lower(n.title),lower(?))>0 OR instr(lower(n.content),lower(?))>0
-                    OR ${matchingTag('instr(lower(h.name),lower(?))>0')})`);
-                args.push(term, term, term);
-            }
-            if (query.after) {
-                const [pinned, time, id] = query.after.split(':').map(Number);
-                if (![pinned,time,id].every(Number.isSafeInteger)) { set.status = 400; return; }
-                where.push(`(n.top,n.${order},n.id)<(?,?,?)`); args.push(pinned,time,id);
-            }
-            const { results } = await raw.prepare(`SELECT n.id,n.kind,n.title,n.top,n.draft,n.created_at,n.updated_at,
-                substr(n.content,1,140) AS excerpt,${tagsSql} AS tags FROM feeds n WHERE ${where.join(' AND ')}
-                ORDER BY n.top DESC,n.${order} DESC,n.id DESC LIMIT 31`).bind(...args)
-                .all<Omit<PrivateNote, 'content' | 'summary' | 'alias'> & { excerpt: string }>();
-            const last = results[29];
-            return { notes: results.slice(0,30).map(row => ({
-                id: row.id, kind: row.kind, title: row.title ?? '', excerpt: row.excerpt, pinned: Boolean(row.top),
-                draft: Boolean(row.draft), tags: JSON.parse(row.tags) as string[],
-                day: shanghaiDay(row.created_at * 1000), updatedAt: row.updated_at,
-            })), next: results.length > 30 ? `${last.top}:${last[order]}:${last.id}` : null };
-        }, { query: t.Object({
-            view: t.Optional(t.Union([kind,t.Literal('all'),t.Literal('draft'),t.Literal('articles'),t.Literal('article-drafts'),t.Literal('published')])),
-            articleStatus:t.Optional(t.Union([t.Literal('unpublished'),t.Literal('published')])),includeDrafts:t.Optional(t.Literal('1')),
-            day: t.Optional(date),month:t.Optional(month),tag: t.Optional(t.String({maxLength:64})), group: t.Optional(t.String({maxLength:64})), q: t.Optional(t.String({maxLength:120})),
-            after: t.Optional(t.String({pattern:'^-?\\d{1,15}:-?\\d{1,15}:[1-9]\\d{0,14}$'})),
-        }) })
+        .get('/', async ({uid,writer,query,set}) => {
+            if(!uid||!writer){set.status=403;return;}
+            return listNotes(raw,uid,query,set);
+        }, {query:listSchema})
+        .post('/search', async ({uid,writer,body,set}) => {
+            if(!uid||!writer){set.status=403;return;}
+            return listNotes(raw,uid,body,set);
+        }, {body:listSchema})
         .get('/:id', async ({ uid, writer, params, set }) => {
             if (!uid || !writer) { set.status = 403; return; }
             const note = positiveId.test(params.id) && await readNote(raw, uid, Number(params.id));

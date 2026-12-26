@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearch } from 'wouter';
 import { getCookie } from 'typescript-cookie';
 import { accountIdFromToken, enqueueMutation, getCached, getSyncQueue, setCached } from '../../data/local-first';
-import {EventEditor,TodaySchedule,type Editor} from './schedule';
+import {EventEditor,TodaySchedule,useTodaySchedule,useClock,type Editor} from './schedule';
+import {timeOf} from './agenda';
 import { LifeLayout } from './layout';
 import {DailyBasicsPlanner} from './daily-planner';
 import { CLOUD_REFRESH_EVENT, isoDayParam, readLifeTodos, shanghaiDay, type LifeTodo, type TodoType } from './model';
@@ -164,9 +165,10 @@ export function TodoView() {
   const [savedDate,showSaved]=useState("");
   const [limit,setLimit]=useState(6);
   const [planned,setPlanned]=useState<{date:string;ids:number[]}>();
-  const [now,setNow]=useState(Date.now);
-  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),30_000);return()=>window.clearInterval(timer);},[]);
+  const now=useClock();
   const today=shanghaiDay();
+  const daily=useTodaySchedule(store,today);
+  const next=daily.rows.find(row=>row.event&&!row.done&&!row.event.allDay&&row.event.startAt>=now)?.event;
   const agenda=todoAgenda(store.items,today,now,new Set(view==='today'&&planned?.date===today?planned.ids:[]));
   const category='task';
   const filter=(items:LifeTodo[])=>items.filter(item=>item.content.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
@@ -181,9 +183,18 @@ export function TodoView() {
   const empty=!groups.some(([,items])=>items.length);
   const choose=(value:typeof view)=>{setView(value);setQuery('');setLimit(6);};
   return <LifeLayout section="todos" title="待办">
+    {!task&&(next||agenda.overdue.length>0)&&<nav className="today-jump" aria-label="今日提醒">
+      {next&&<button type="button" onClick={()=>document.getElementById('today-schedule')?.scrollIntoView({block:'center'})}>
+        下一项 <time>{timeOf(next.startAt)}</time> · {next.content}
+      </button>}
+      {!!agenda.overdue.length&&<button type="button" className="life-task-overdue" onClick={()=>{
+        choose('task');
+        requestAnimationFrame(()=>document.getElementById('today-tasks')?.scrollIntoView({block:'start'}));
+      }}>已逾期 {agenda.overdue.length} 项</button>}
+    </nav>}
     <div className="life-task-board">
-      <div className="today-stack"><DailyBasicsPlanner key={fromPlan??''} onSchedule={(date,todo)=>open({date,todo})} initialDate={date} fromPlan={fromPlan} todoStore={store} initialTodo={schedule} onPlanned={setPlanned} />{savedDate&&<Link className="life-link" href={"/life/calendar?date="+savedDate}>查看 {savedDate} 安排 ›</Link>}<TodaySchedule store={store} now={now} open={open}/></div>
-      <section className="life-task-list" aria-label={task?'任务详情':'任务清单'}>
+      <div className="today-stack"><DailyBasicsPlanner key={fromPlan??''} onSchedule={(date,todo)=>open({date,todo})} initialDate={date} fromPlan={fromPlan} todoStore={store} initialTodo={schedule} onPlanned={setPlanned} />{savedDate&&<Link className="life-link" href={"/life/calendar?date="+savedDate}>查看 {savedDate} 安排 ›</Link>}<TodaySchedule agenda={daily} now={now} open={open}/></div>
+      <section id="today-tasks" className="life-task-list" aria-label={task?'任务详情':'任务清单'}>
         <h2>{task?'任务详情':'任务清单'}</h2>
         {!task&&<AddTodo key={category} category={category} store={store} onAdd={()=>choose(category)}/>}
         {store.error&&<p role="alert">{store.error} <button type="button" onClick={store.retry}>重试保存</button></p>}

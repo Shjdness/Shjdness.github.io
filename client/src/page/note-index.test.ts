@@ -22,6 +22,15 @@ it('resumes custom collections, linked memos and plans in their original storage
     expect(draftRow('plan:month:ic',memo,'')?.href).toBe('/life/plans?period=month&id=new&template=ic');
     expect(draftRow('11',memo,'')?.href).toBe('/blog/notes?id=11');
 });
+it('keeps new drafts, groups and plans independently addressable by a validated ID',()=>{
+    const id='adeaf012-3030-4000-a000-123456789012';
+    for(const slot of ['memo','article','diary','group:A:B:42','plan:month:ic']){
+        const row=draftRow(slot+'~'+id,memo,memo.day);
+        expect(row?.href).toBe(draftRow(slot,memo,'')!.href+'&draft='+id);
+        expect(row?.slot).toBe(slot+'~'+id);
+    }
+    expect(draftRow('memo~bad&token=X',memo,'')).toBeUndefined();
+});
 it('uses the requested account prefix, ignores cleared slots and searches edited tags',async()=>{
     vi.mocked(readAccountCacheRange).mockResolvedValue([
         {key:draftKey(42,'memo'),value:{form:memo,tagsInput:'电路，试验'},updatedAt:1},
@@ -30,4 +39,5 @@ it('uses the requested account prefix, ignores cleared slots and searches edited
     const drafts=await readDraftIndex(42,'试验');
     expect(readAccountCacheRange).toHaveBeenCalledWith(42,'blog-note-draft:v1:');
     expect(drafts.map(row=>row.slot)).toEqual(['memo']);
+    expect(drafts[0].href).toContain('&resume=legacy');
 });

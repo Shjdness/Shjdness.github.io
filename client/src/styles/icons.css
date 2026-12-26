@@ -1,0 +1,39 @@
+/* Remix Icon 4.3, Apache-2.0. Include only the SVGs used in the interface. */
+.ri-lg {font-size:1.33em}
+i[class^="ri-"]::before,i[class*=" ri-"]::before {
+  content:"";display:inline-block;width:1em;height:1em;vertical-align:-.125em;
+  background:currentColor;-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat;
+}
+.ri-add-line {--icon:url("remixicon/icons/System/add-line.svg")}
+.ri-arrow-down-line {--icon:url("remixicon/icons/Arrows/arrow-down-line.svg")}
+.ri-arrow-down-s-line {--icon:url("remixicon/icons/Arrows/arrow-down-s-line.svg")}
+.ri-arrow-left-line {--icon:url("remixicon/icons/Arrows/arrow-left-line.svg")}
+.ri-arrow-right-s-line {--icon:url("remixicon/icons/Arrows/arrow-right-s-line.svg")}
+.ri-arrow-up-line {--icon:url("remixicon/icons/Arrows/arrow-up-line.svg")}
+.ri-check-double-line {--icon:url("remixicon/icons/System/check-double-line.svg")}
+.ri-close-circle-line {--icon:url("remixicon/icons/System/close-circle-line.svg")}
+.ri-close-line {--icon:url("remixicon/icons/System/close-line.svg")}
+.ri-collapse-diagonal-line {--icon:url("remixicon/icons/Arrows/collapse-diagonal-line.svg")}
+.ri-computer-line {--icon:url("remixicon/icons/Device/computer-line.svg")}
+.ri-contract-left-line {--icon:url("remixicon/icons/Arrows/contract-left-line.svg")}
+.ri-delete-bin-2-line {--icon:url("remixicon/icons/System/delete-bin-2-line.svg")}
+.ri-delete-bin-line {--icon:url("remixicon/icons/System/delete-bin-line.svg")}
+.ri-edit-line {--icon:url("remixicon/icons/Design/edit-line.svg")}
+.ri-expand-up-down-line {--icon:url("remixicon/icons/Arrows/expand-up-down-line.svg")}
+.ri-external-link-line {--icon:url("remixicon/icons/System/external-link-line.svg")}
+.ri-folder-settings-line {--icon:url("remixicon/icons/Document/folder-settings-line.svg")}
+.ri-folders-line {--icon:url("remixicon/icons/Document/folders-line.svg")}
+.ri-github-line {--icon:url("remixicon/icons/Logos/github-line.svg")}
+.ri-loader-4-line {--icon:url("remixicon/icons/System/loader-4-line.svg")}
+.ri-mail-unread-line {--icon:url("remixicon/icons/Business/mail-unread-line.svg")}
+.ri-menu-2-fill {--icon:url("remixicon/icons/System/menu-2-fill.svg")}
+.ri-moon-line {--icon:url("remixicon/icons/Weather/moon-line.svg")}
+.ri-more-2-fill {--icon:url("remixicon/icons/System/more-2-fill.svg")}
+.ri-more-fill {--icon:url("remixicon/icons/System/more-fill.svg")}
+.ri-play-large-fill {--icon:url("remixicon/icons/Media/play-large-fill.svg")}
+.ri-refresh-line {--icon:url("remixicon/icons/System/refresh-line.svg")}
+.ri-side-bar-fill {--icon:url("remixicon/icons/System/side-bar-fill.svg")}
+.ri-star-fill {--icon:url("remixicon/icons/System/star-fill.svg")}
+.ri-star-line {--icon:url("remixicon/icons/System/star-line.svg")}
+.ri-sun-line {--icon:url("remixicon/icons/Weather/sun-line.svg")}
+.ri-video-line {--icon:url("remixicon/icons/Media/video-line.svg")}

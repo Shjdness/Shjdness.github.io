@@ -1,19 +1,14 @@
-import "katex/dist/katex.min.css";
 import React, { cloneElement, isValidElement, useEffect, useMemo, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 const Highlight=React.lazy(()=>import('./code-highlight'));
-import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import gfm from "remark-gfm";
 import remarkMermaid from "../remark/remarkMermaid";
 import { remarkAlert } from "remark-github-blockquote-alert";
 import remarkMath from "remark-math";
-import Lightbox, { SlideImage } from "yet-another-react-lightbox";
-import Counter from "yet-another-react-lightbox/plugins/counter";
-import Download from "yet-another-react-lightbox/plugins/download";
-import Zoom from "yet-another-react-lightbox/plugins/zoom";
-import "yet-another-react-lightbox/styles.css";
+import type { SlideImage } from "yet-another-react-lightbox";
+import { PictureDialog } from "./picture-dialog";
 import { useColorMode } from "../utils/darkModeUtils";
 import { markdownSchema } from "./markdown-schema";
 import {ArticleImage} from "./article-image";
@@ -25,6 +20,15 @@ export function Markdown({content,owner,token}:{content:string;owner?:number;tok
   const [index, setIndex] = React.useState(-1);
   const slides = useRef<SlideImage[]>();
   const root=useRef<HTMLDivElement>(null);
+  const [math,setMath] = React.useState<typeof import('./math-render')>();
+  const hasMath = /\$[\s\S]*\$|(?:`{3,}|~{3,})\s*math\b|language-math/.test(content);
+  useEffect(() => {
+    if (!hasMath || math) return;
+    let live = true;
+    // When the optional package is unavailable, the sanitized source remains readable.
+    void import('./math-render').then(module=>{if(live)setMath(module)}).catch(()=>undefined);
+    return ()=>{live=false};
+  },[hasMath,math]);
 
   useEffect(() => {
     slides.current = undefined;
@@ -267,11 +271,11 @@ export function Markdown({content,owner,token}:{content:string;owner?:number;tok
       <ReactMarkdown
         className="toc-content dark:text-neutral-300"
         remarkPlugins={[gfm, remarkMermaid, remarkMath, remarkAlert]}
-        rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSchema], rehypeKatex]}
+        rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSchema], ...(math ? [math.katex] : [])]}
         components={components}
       >{content}</ReactMarkdown>
     </MarkdownSource.Provider>
-  ),[content,components]);
+  ),[content,components,math]);
 
   function show(src: string | undefined) {
     const parent = root.current;
@@ -300,13 +304,7 @@ export function Markdown({content,owner,token}:{content:string;owner?:number;tok
   return (
     <>
       <div ref={root}>{Content}</div>
-      <Lightbox
-        plugins={[Download, Zoom, Counter]}
-        index={index}
-        slides={slides.current}
-        open={index >= 0}
-        close={() => setIndex(-1)}
-      />
+      <PictureDialog index={index} slides={slides.current} close={() => setIndex(-1)} />
     </>
   );
 }

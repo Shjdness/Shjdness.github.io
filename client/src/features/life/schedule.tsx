@@ -8,7 +8,7 @@ import {Link} from 'wouter';
 import {getCookie} from 'typescript-cookie';
 import {accountIdFromToken,enqueueMutation,getCached,getSyncQueue,setCached} from '../../data/local-first';
 import {categories,maxEventImages,dayMs,validEvent,type EventChange,type ScheduleEvent} from '../../../../server/src/utils/life-events';
-import {CLOUD_REFRESH_EVENT,lifeApi,shanghaiDay,type DailyBasic,type LifeTodo} from './model';
+import {CLOUD_REFRESH_EVENT,lifeApi,type DailyBasic,type LifeTodo} from './model';
 import {assertCurrentAccount,mergePendingBasicDays} from './sync';
 import {agendaFor,datesOf,dayOf,midnight,overlay,preview,timeOf,type Row} from './agenda';
 import type {TodoStore} from './todos';
@@ -213,10 +213,14 @@ export function EventEditor({editor,store,close,go}:{editor:Editor;store:TodoSto
  {error&&<p role="alert">{error}</p>}
  </form></dialog>
 }
-export function TodaySchedule({store,now,open}:{store:TodoStore;now:number;open:(editor:Editor)=>void}){
- const date=shanghaiDay(),data=useSchedule(date.slice(0,7));
+export function useTodaySchedule(store:TodoStore,date:string){
+ const data=useSchedule(date.slice(0,7));
  const rows=agendaFor(date,data.events,data.basics,store.items).filter(r=>r.event||r.time.includes("截止"));
- return <section className="schedule-preview"><header><h2>今日日程</h2><Link href={agendaUrl(date)}>查看全部{rows.length>4?' ('+rows.length+')':''} ›</Link></header>
+ return {date,rows,data};
+}
+export function TodaySchedule({agenda,now,open}:{agenda:ReturnType<typeof useTodaySchedule>;now:number;open:(editor:Editor)=>void}){
+ const {date,rows,data}=agenda;
+ return <section id="today-schedule" className="schedule-preview"><header><h2>今日日程</h2><Link href={agendaUrl(date)}>查看全部{rows.length>4?' ('+rows.length+')':''} ›</Link></header>
  <ReadStatus status={data.status}/><Rows rows={preview(rows,now)} now={now} open={event=>open({event,date})}/>
  <button className="schedule-add" onClick={()=>open({date})}>＋ 添加日程</button></section>
 }

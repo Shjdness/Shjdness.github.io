@@ -6,6 +6,7 @@ export type Profile = {
   permission: boolean;
   canWrite: boolean;
   role: 'owner' | 'trusted' | 'member';
+  session?: {version:number;legacy:boolean;expiresAt:number;canRevokeOthers:boolean};
   name: string
 }
 

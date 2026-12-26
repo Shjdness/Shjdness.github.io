@@ -1,13 +1,13 @@
-import {useEffect,useState} from 'react';
+import {lazy,Suspense,useEffect,useState} from 'react';
 import {getCookie} from 'typescript-cookie';
 import {Link,useLocation,useSearch} from 'wouter';
 import {loadCheckinDrafts,type CheckinDraftCopy} from '../../data/checkin-drafts';
 import type {Checkin} from '../../../../server/src/utils/checkin-format';
 import {reportSnapshot,type LifeReportPreview} from '../../../../server/src/utils/life-report';
-import {LifeBackupButton} from './backup';
 import {LifeLayout} from './layout';
 import {isoDayParam,lifeApi,shanghaiDay} from './model';
 import '../../styles/workspaces.css';
+const LifeBackupButton=lazy(()=>import('./backup').then(m=>({default:m.LifeBackupButton})));
 
 type Result<T>={value?:T;error?:boolean};
 function useArchive<T extends {ownerId:number}>(owner:number,path?:string) {
@@ -30,7 +30,7 @@ function Failure({retry}:{retry:()=>void}) {return <p role="alert">暂时无法�
 
 export function LifeData({owner}:{owner:boolean}) {
   return <LifeLayout section="data" title="数据与备份">
-    <LifeBackupButton />
+    <Suspense fallback={<p>载入备份工具…</p>}><LifeBackupButton /></Suspense>
     {owner&&<nav className="workspace-filters" aria-label="私人档案"><Link href="/life/check-in">生活记录档案</Link><Link href="/life/reports">历史报告</Link></nav>}
   </LifeLayout>;
 }

@@ -1,55 +1,70 @@
-const CACHE_VERSION = 'v8';
-const STATIC_CACHE = `shjdness-static-${CACHE_VERSION}`;
-const PAGE_CACHE = `shjdness-pages-${CACHE_VERSION}`;
-const FIXED_ASSETS = [
-  '/', '/index.html', '/manifest.webmanifest', '/favicon.png', '/avatar.jpg', '/guest-avatar.jpg',
-  '/orbital-hammer.svg', '/orbital-hammer.png', '/stellar-orbit.svg', '/deep-space.svg',
-  '/cantarell_5.0.12_latin-400-normal.woff2', '/cantarell_5.0.13_latin-400-normal.woff',
-];
-
-const timeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
-
-async function discoverBuildAssets() {
-  const response = await fetch('/index.html', { cache: 'no-store' });
-  if (!response.ok) return [];
-  const html = await response.text();
-  return [...html.matchAll(/(?:src|href)="(\/assets\/[^"?]+)"/g)].map(match => match[1]);
-}
+// The build injects an integrity-checked list of public files. Never cache API requests.
+const BUILD = /*__OFFLINE_BUILD__*/ null;
+const PREFIX = 'shjdness-release-';
+const CACHE = PREFIX + BUILD.version;
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
-    const cache = await caches.open(STATIC_CACHE);
-    const discovered = await discoverBuildAssets().catch(() => []);
-    await Promise.allSettled([...new Set([...FIXED_ASSETS, ...discovered])].map(url => cache.add(url)));
+    const cache = await caches.open(CACHE);
+    // addAll commits one atomic batch. A missing chunk or a stale HTML response
+    // leaves the previous release in control, including its offline editor.
+    const requests = Object.entries(BUILD.assets).map(([path, integrity]) =>
+      new Request(path, { credentials:'omit', cache:'reload', integrity }));
+    try {
+      await cache.addAll(requests);
+    } catch (error) {
+      if (!(await cache.keys()).length) await caches.delete(CACHE);
+      throw error;
+    }
     await self.skipWaiting();
   })());
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    const current = new Set([STATIC_CACHE, PAGE_CACHE]);
-    await Promise.all((await caches.keys()).filter(key => /^shjdness-(static|pages)-/.test(key) && !current.has(key)).map(key => caches.delete(key)));
+    // An already-open editor may still request chunks from the previous release.
+    const keys = await caches.keys();
+    const older = keys.filter(key => key.startsWith(PREFIX) && key !== CACHE);
+    await Promise.all(older.slice(0,-1).map(key => caches.delete(key)));
+    if (older.length) {
+      await Promise.all(keys.filter(key => /^shjdness-(?:pages|static)-v\d+$/.test(key)).map(key=>caches.delete(key)));
+    }
     await self.clients.claim();
+  })());
+});
+
+self.addEventListener('message', event => {
+  if (event.data !== 'writing-ready' || !event.ports[0]) return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    const files = new Set((await cache.keys()).map(request => new URL(request.url).pathname));
+    event.ports[0].postMessage(Object.keys(BUILD.assets).every(file => files.has(file)));
   })());
 });
 
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin ||
+      request.headers.has('Authorization') || request.headers.has('Range')) return;
+  const navigation = request.mode === 'navigate' &&
+    (url.pathname === '/index.html' || !/\.[^/]+$/.test(url.pathname));
+  const path = navigation ? '/index.html' : url.pathname;
+  const hashed = /^\/assets\/[\w.-]+\.(?:js|css|woff2?)$/.test(path);
+  if (!navigation && (url.search || (!BUILD.assets[path] && !hashed))) return;
 
-  if (request.mode === 'navigate') {
-    event.respondWith(timeout(fetch(request), 3000).then(async response => {
-      if (response.ok) (await caches.open(PAGE_CACHE)).put('/', response.clone());
-      return response;
-    }).catch(async () => (await caches.match(request)) || (await caches.match('/')) || (await caches.match('/index.html'))));
-    return;
-  }
-
-  if (/\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg)$/i.test(url.pathname)) {
-    event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(async response => { if (response.ok) (await caches.open(STATIC_CACHE)).put(request, response.clone()); return response; })));
-  }
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    // Match the active shell explicitly, never a root URL from the old v8 cache.
+    const response = await cache.match(path) || (hashed && await caches.match(path));
+    if (response) return response;
+    const network = await fetch(request);
+    if (hashed && network.ok && !network.redirected &&
+        /^(?:text\/(?:javascript|css)|application\/javascript|font\/woff2?)/.test(network.headers.get('content-type') || '')) {
+      await cache.put(path,network.clone()).catch(()=>undefined);
+    }
+    return network;
+  })());
 });
 
 self.addEventListener('notificationclick', event => {

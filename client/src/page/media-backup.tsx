@@ -1,9 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
 import {getCookie} from 'typescript-cookie';
-import {accountIdFromToken,pendingMedia} from '../data/local-first';
+import {accountIdFromToken,accountStorageKey,pendingMedia} from '../data/local-first';
 import {notesFetch,NotesRequestError,notesError} from './notes-api';
-import {checkBytes,pack,sha,unpack,volumes,type Catalog,type Entry} from './media-volume';
-import {IMAGE_ID} from '../../../server/src/utils/image';
+import {checkBytes,pack,unpack,volumes,type Catalog,type Entry} from './media-volume';
+import {catalogHash,inventory,verifiedPrefix,type Progress} from './media-check';
 
 const size=(bytes:number)=>(bytes/1048576).toFixed(2)+' MB';
 export default function MediaBackup({token}:{token:string}){
@@ -12,30 +12,19 @@ export default function MediaBackup({token}:{token:string}){
     const [selected,select]=useState<string[]>([]),[pending,protect]=useState(new Set<string>());
     const [ready,setReady]=useState<{url:string;name:string}>();
     const active=useRef(true),running=useRef(false),owner=accountIdFromToken(token);
+    const paused=useRef(false);
     useEffect(()=>{active.current=true;return()=>{active.current=false}},[]);
     useEffect(()=>()=>{if(ready)URL.revokeObjectURL(ready.url)},[ready]);
     const guard=()=>{if(!active.current||!owner||getCookie('token')!==token)throw Error('当前会话已变更。')};
     const run=async(job:()=>Promise<void>)=>{
         if(running.current)return;
-        running.current=true;setBusy(true);tell('正在处理…');setReady(undefined);
+        running.current=true;paused.current=false;setBusy(true);tell('正在处理…');setReady(undefined);
         try{guard();await job()}catch(error){
             tell(error instanceof NotesRequestError?notesError(error):error instanceof Error?error.message:'操作失败，请重试。');
         }finally{running.current=false;setBusy(false)}
     };
     const scan=async()=>{
-        const rows:Entry[]=[];
-        let after='',account='';
-        for(;;){
-            guard();
-            const page=await (await notesFetch(token,'/media/inventory'+(after?'?after='+after:''))).json() as Catalog&{next:string|null};
-            if(!owner||page.ownerId!==owner||!page.account||account&&page.account!==account||!Array.isArray(page.items)||
-              page.items.some(i=>!IMAGE_ID.test(i.id))||page.next&&(!IMAGE_ID.test(page.next)||page.next<=after))throw Error('清单读取不完整，请重试。');
-            rows.push(...page.items);account=page.account;
-            if(!page.next)break;
-            after=page.next;
-        }
-        guard();
-        const result={items:rows,ownerId:owner!,account};
+        const result=await inventory(token,owner!,guard);
         const local=await pendingMedia(owner!);
         guard();protect(local);select([]);setData(result);
         return result;
@@ -46,16 +35,29 @@ export default function MediaBackup({token}:{token:string}){
         const bytes=new Uint8Array(await response.arrayBuffer());
         guard();return bytes;
     };
-    const verify=async()=>{
+    const verify=async(full:boolean)=>{
         const catalog=await scan();
         if(!catalog.items.length){tell('图片库为空。');return;}
-        const lines=[];
-        for(const row of catalog.items){
-            tell('核验云端原图 '+(lines.length+1)+' / '+catalog.items.length);
-            await checkBytes(row,await read(row));lines.push(row.id+':'+row.digest);
+        const key=await catalogHash(catalog);
+        const stamp=catalog.items.length+' 张 · '+key.slice(0,16).toUpperCase();
+        if(!full){tell('云端清单 '+stamp+'。尚未核验原图文件。');return;}
+        const storage=accountStorageKey('media-check:v1',catalog.ownerId);
+        let previous:Progress|undefined;
+        try{previous=JSON.parse(localStorage.getItem(storage)||'null');}catch{}
+        const prefix=verifiedPrefix(previous,key,catalog.items.length);
+        const start=prefix&&window.confirm('同一份清单上次已核验 '+prefix+' 张。继续剩余部分？取消将从头核验。')?prefix:0;
+        for(let i=start;i<catalog.items.length;i++){
+            guard();
+            if(paused.current){tell('已暂停。再次核验时可从本机保存的进度继续。');return;}
+            tell('核验云端原图 '+(i+1)+' / '+catalog.items.length);
+            await checkBytes(catalog.items[i],await read(catalog.items[i]));
+            guard();
+            try{localStorage.setItem(storage,JSON.stringify({key,count:i+1,time:Date.now()}));}catch{}
         }
-        const code=await sha(new TextEncoder().encode(catalog.account+lines.join('|')));
-        guard();tell('原图全部通过校验。请在另一台设备上核对 '+lines.length+' 张 · '+code.slice(0,16).toUpperCase());
+        if(await catalogHash(await scan())!==key)throw Error('核验期间清单已变化，请重新核验。');
+        guard();
+        try{localStorage.removeItem(storage);}catch{}
+        tell((start?'包含上次已核验的 '+start+' 张。':'')+'云端原图全部通过校验。请在另一台设备上核对 '+stamp);
     };
     const groups=volumes(data?.items??[]);
     const exportPart=async(part:number)=>{
@@ -70,7 +72,7 @@ export default function MediaBackup({token}:{token:string}){
     };
     const restore=async(file:File)=>{
         const catalog=await scan();
-        const files=await unpack(file,password,catalog.account);
+        const files=await unpack(file,password,catalog.account,catalog.ownerId);
         const known=new Map(catalog.items.map(row=>[row.id,row.digest]));
         if(files.some(({row})=>known.has(row.id)&&known.get(row.id)!==row.digest))throw Error('同编号原图内容不同，已停止。');
         const missing=[];
@@ -111,7 +113,9 @@ export default function MediaBackup({token}:{token:string}){
         <p>备份已同步的图库原图。外链图片、本机稿和文字记录需另存。</p>
         <div className="media-actions">
             <button disabled={busy} onClick={()=>void run(async()=>{await scan();tell('清单已更新。')})}>检查引用</button>
-            <button disabled={busy} onClick={()=>void run(verify)}>跨设备核验</button>
+            <button disabled={busy} onClick={()=>void run(()=>verify(false))}>清单快查</button>
+            <button disabled={busy} onClick={()=>void run(()=>verify(true))}>跨设备核验原图</button>
+            {busy&&status.startsWith('核验云端原图')&&<button onClick={()=>{paused.current=true}}>暂停</button>}
         </div>
         <output aria-live="polite">{status}</output>
         {data&&<p>共 {data.items.length} 张 · {size(data.items.reduce((a,i)=>a+i.bytes,0))} · 云端使用中 {data.items.filter(i=>i.used).length} 张</p>}

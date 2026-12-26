@@ -10,7 +10,7 @@ function describeEvent(value:any){
 }
 export function SyncConflicts() {
   const [items,setItems]=useState<SyncItem[]>([]),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
-  const refresh=()=>{void getSyncQueue().then(queue=>setItems(queue.filter(item=>item.status==='conflict')));};
+  const refresh=()=>{void getSyncQueue().then(queue=>setItems(queue.filter(item=>item.status==='conflict'&&item.entity!=='rss')));};
   useEffect(()=>{refresh();return onLocalChange(refresh);},[]);
   if(!items.length)return null;
   const resolve=async(item:SyncItem,local:boolean)=>{

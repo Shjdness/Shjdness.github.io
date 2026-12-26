@@ -57,7 +57,11 @@ export async function notesRequest<T>(token:string, path:string, options?:Reques
 
 export async function readNotesList<T extends {notes:unknown[];next:string|null}>(token:string,path:string,signal?:AbortSignal):Promise<T> {
     const load=async()=>{
-        const data=await notesRequest<T>(token,path,{signal},12_000);
+        const params=new URLSearchParams(path.slice(path.indexOf('?')+1));
+        const privateSearch=params.has('q')||params.has('tag')||params.has('group');
+        const data=privateSearch
+            ?await notesRequest<T>(token,'/search',{method:'POST',body:JSON.stringify(Object.fromEntries(params)),signal},12_000)
+            :await notesRequest<T>(token,path,{signal},12_000);
         if(!Array.isArray(data?.notes)||(data.next!==null&&typeof data.next!=='string'))throw new NotesResponseError();
         return data;
     };

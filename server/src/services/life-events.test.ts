@@ -24,6 +24,7 @@ it('scopes and pages schedules, preserves links and rejects stale writes',async(
          "INSERT INTO life_todos VALUES(1,1,'task'),(2,2,'task');",
          'CREATE TABLE daily_basics(id INTEGER PRIMARY KEY,owner_id INTEGER,date TEXT,content TEXT,completed INTEGER,sort_order INTEGER,client_key TEXT,completed_at INTEGER,todo_id INTEGER,revision INTEGER,created_at INTEGER,updated_at INTEGER);'
         ].join('\n'));
+        await raw.batch(readFileSync(new URL('../../sql/0047-login-sessions.sql',import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').filter(sql=>sql.trim()).map(sql=>raw.prepare(sql)));
         const migration=readFileSync(new URL('../../sql/0043-life-events.sql',import.meta.url),'utf8');
         await raw.batch(migration.trim().split(/;\s*(?=CREATE)/).map(statement=>raw.prepare(statement)));
         await raw.exec("CREATE TABLE note_media(id TEXT PRIMARY KEY,owner_id INTEGER);");

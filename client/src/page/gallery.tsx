@@ -1,10 +1,6 @@
 import { useEffect,useMemo,useState } from 'react';
 import { Link,useLocation } from 'wouter';
-import Lightbox from 'yet-another-react-lightbox';
-import Counter from 'yet-another-react-lightbox/plugins/counter';
-import Download from 'yet-another-react-lightbox/plugins/download';
-import Zoom from 'yet-another-react-lightbox/plugins/zoom';
-import 'yet-another-react-lightbox/styles.css';
+import { PictureDialog } from '../components/picture-dialog';
 import { articleFilters,articleLink,readPublicArticles } from './blog-library';
 import {ArticleImage} from '../components/article-image';
 import {publicImageSource} from './note-media';
@@ -94,9 +90,8 @@ export function GalleryPage({search}:{search:string}) {
         {page?.next&&!failed&&<button disabled={before===page.next} type="button" onClick={()=>setBefore(page.next??undefined)}>
             {before===page.next?'正在读取…':'继续查找图片'}
         </button>}
-        <Lightbox open={activeImage>=0} close={()=>setActiveImage(-1)} index={activeImage}
+        {activeImage>=0&&<PictureDialog gallery close={()=>setActiveImage(-1)} index={activeImage}
             slides={images.map(({src,title,createdAt,tags})=>({src:publicImageSource(src)??src,title,description:dateLabel.format(new Date(createdAt))+(tags.length?' · '+tags.join(' / '):'')}))}
-            plugins={[Counter,Zoom,Download]} carousel={{finite:true}} controller={{closeOnBackdropClick:true}}
-            animation={{fade:280,swipe:360}} zoom={{maxZoomPixelRatio:4,scrollToZoom:true}}/>
+        />}
     </section>;
 }

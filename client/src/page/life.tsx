@@ -1,4 +1,7 @@
 import { useContext } from 'react';
+import '../styles/life.css';
+import '../styles/todos.css';
+import '../styles/rss.css';
 import { getCookie } from 'typescript-cookie';
 import { accountIdFromToken } from '../data/local-first';
 import { ProfileContext } from '../state/profile';
