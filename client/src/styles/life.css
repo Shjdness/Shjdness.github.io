@@ -232,9 +232,5 @@
 .header-date,.header-time,.header-countdown{font-size:inherit;font-variant-numeric:tabular-nums}
 .header-task{max-width:7rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}
 .header-task::before,.header-countdown::before{content:'·';margin-right:.4rem;color:currentColor;opacity:.65}
-.space-switch{display:flex;align-items:center;gap:.15rem;padding:.2rem;border:1px solid rgb(148 163 184 / .3);border-radius:999px;background:rgb(255 255 255 / .12);white-space:nowrap}
-.space-switch a{padding:.36rem .58rem;border-radius:999px;font-size:.78rem;font-weight:800;color:inherit}
-.space-switch a[aria-current="page"]{background:rgb(225 29 98 / .18);color:#e11d62}
-.space-switch a:focus-visible{outline:2px solid #e11d62;outline-offset:2px}
 @media (max-width:640px){.header-clock{font-size:.9rem;gap:.25rem}.header-task{max-width:5rem;font-size:.8rem}}
 @media (max-width:640px){.home-portals,.calendar-detail>div{grid-template-columns:1fr}.life-nav{overflow-x:auto;flex-wrap:nowrap;justify-content:flex-start}.habit-week-tools strong{display:none}.calendar-day{min-height:3.2rem}.calendar-day span{display:none}.todo-compose{grid-template-columns:1fr}.todo-list article>div{grid-template-columns:1fr}}

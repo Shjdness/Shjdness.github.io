@@ -5,12 +5,11 @@ import { StellarIntro } from '../components/stellar';
 import { FeedCard } from '../components/feed_card';
 import { client } from '../main';
 import { siteName } from '../utils/constants';
-import { articleFilters,articleLink,type ArticleView } from './blog-library';
+import { articleFilters,articleLink,articleView } from './blog-library';
 import '../styles/workspaces.css';
 
 const Archive=lazy(()=>import('./timeline').then(module=>({default:module.TimelinePage})));
 const Gallery=lazy(()=>import('./gallery').then(module=>({default:module.GalleryPage})));
-const views={latest:'最新',archive:'归档',gallery:'影集'} as const;
 const byNumber=(value:string|null,fallback:number,max:number)=>{
     const number=Number(value);
     return value&&Number.isInteger(number)&&number>=1?Math.min(number,max):fallback;
@@ -26,7 +25,7 @@ export function FeedsPage() {
 function ArticleLibrary({search}:{search:string}) {
     const [,navigate]=useLocation();
     const query=new URLSearchParams(search);
-    const view:ArticleView=query.get('view')==='archive'?'archive':query.get('view')==='gallery'?'gallery':'latest';
+    const view=articleView(query);
     const {q,year,tags}=articleFilters(query);
     const visibleTags=view==='archive'?tags:tags.slice(0,1);
     const [typed,setTyped]=useState(q);
@@ -46,9 +45,6 @@ function ArticleLibrary({search}:{search:string}) {
                 <button type="submit">搜索</button>
             </form>
         </header>
-        <nav className="workspace-tabs" aria-label="文章视图">{(Object.keys(views) as ArticleView[]).map(key=>
-            <Link key={key} href={articleLink(query,{view:key==='latest'?undefined:key,page:undefined,
-                tag:key==='archive'?tags:tags.slice(0,1)})} aria-current={key===view?'page':undefined}>{views[key]}</Link>)}</nav>
         {(q||year||visibleTags.length>0)&&<div className="workspace-filters" aria-label="当前筛选">
             {q&&<span>关键词「{q}」</span>}{year&&<span>{year} 年</span>}{visibleTags.map(tag=><span key={tag}>#{tag}</span>)}
             <Link href={articleLink(query,{q:undefined,tag:undefined,year:undefined,page:undefined})}>清除筛选</Link>

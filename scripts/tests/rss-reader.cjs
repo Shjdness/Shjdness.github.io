@@ -39,6 +39,11 @@ rows.push({...rows[0],id:999,externalId:'unknown0001',title:'旧目录日期未�
   });
   await page.goto(base+'/life/rss',{waitUntil:'networkidle2'});
   await page.waitForSelector('.rss-card');
+  assert.equal(await page.$eval('.stellar-sections [aria-current]',link=>link.textContent),'RSS');
+  await page.click('.rss-sidebar-tools button[title="收起来源栏"]');
+  await page.waitForSelector('.is-sidebar-collapsed');
+  await page.waitForSelector('.stellar-spaces a[href="/blog/notes"]',{visible:true});
+  await page.click('.rss-sidebar-tools button[title="展开来源栏"]');
   assert.equal(await page.$$('.rss-card').then(x=>x.length),200);
   await page.click('.rss-sidebar-tools button[title="更新来源"]');
   await page.waitForFunction(()=>document.querySelector('.rss-message')?.textContent.includes('跳过 30'));
@@ -70,6 +75,8 @@ rows.push({...rows[0],id:999,externalId:'unknown0001',title:'旧目录日期未�
   await page.waitForFunction(()=>document.querySelectorAll('.rss-card').length===1 && document.querySelector('.rss-card').textContent.includes('日期未知'));
   for (const width of [1536,960,390,320]) {
    await page.setViewport({width,height:1000});
+   assert(await page.$eval('.rss-standalone',el=>el.getBoundingClientRect().bottom<=innerHeight+1));
+   assert.deepEqual(await page.$$eval('.stellar-sections a',links=>links.filter(a=>a.offsetWidth>0).map(a=>a.textContent)),['待办','日历','习惯','计划','RSS','数据']);
    assert(await page.$eval('html',el=>el.scrollWidth<=innerWidth+2),`Overflow at ${width}`);
    assert(await page.$eval('.rss-history-tools',el=>el.getBoundingClientRect().top<innerHeight),'Mobile tools must be reachable without a full-height sidebar covering the reader');
    await page.screenshot({path:path.join(output,`rss-${width}.png`),fullPage:true});

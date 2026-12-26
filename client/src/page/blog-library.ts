@@ -1,6 +1,11 @@
 export const articlePath='/blog/articles';
 export type ArticleView='latest'|'archive'|'gallery';
 
+export function articleView(query:URLSearchParams):ArticleView {
+    const view=query.get('view');
+    return view==='archive'||view==='gallery'?view:'latest';
+}
+
 export function articleLink(query:URLSearchParams, patch:Record<string,string|string[]|undefined>) {
     const next=new URLSearchParams(query);
     for(const [key,value] of Object.entries(patch)) {

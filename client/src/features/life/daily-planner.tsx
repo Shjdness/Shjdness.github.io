@@ -35,7 +35,7 @@ function PlannerOwner({owner,onSchedule,initialDate,fromPlan,todoStore,initialTo
  // remain in their original account/date cache, never moved by merely browsing.
  return <section className="today-basics daily-planner" id="daily-plan"><header><h2>{date===today?'今日三件事':'每日三件事'}</h2></header>
   <nav aria-label="安排日期">{days.map((day,i)=><button key={day} aria-pressed={day===date} onClick={()=>setSelected(i===0?undefined:day)}>{['今天','明天','后天'][i]}</button>)}<input type="date" aria-label="指定安排日期" min="2000-01-01" max="2100-12-31" value={date} onChange={e=>{if(e.target.validity.valid)setSelected(isoDayParam(e.target.value))}}/></nav>
-  <p className="daily-plan-date">{new Date(date+'T12:00:00Z').toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',weekday:'long'})}</p>
+  {date!==today&&<p className="daily-plan-date">{new Date(date+'T12:00:00Z').toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',weekday:'long'})}</p>}
   {planStatus&&<p role="status">{planStatus}</p>}
   <PlanDay onSchedule={onSchedule} key={date} owner={owner} date={date} days={days} draft={drafts[date]??''} setDraft={value=>setDrafts(current=>({...current,[date]:value}))}
     todoStore={todoStore} initialTodo={initialTodo} onPlanned={onPlanned}/>

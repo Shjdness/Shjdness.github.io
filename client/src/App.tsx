@@ -140,7 +140,7 @@ function App() {
             <Route path="/life/focus-history"><LegacyLifeCalendar /></Route>
             <RouteMe path="/life/data"><PrivateLifePage section="data" /></RouteMe>
             <Route path="/life/pomodoro"><Redirect to="/life/todos" /></Route>
-            <Route path="/life/rss"><PrivateLifePage section="rss" /></Route>
+            <Route path="/life/rss"><div className="rss-page"><Header /><PrivateLifePage section="rss" /></div></Route>
 
             <Route path="/habits"><Redirect to="/life/habits" /></Route>
             <Route path="/calendar"><Redirect to="/life/calendar" /></Route>

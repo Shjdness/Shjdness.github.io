@@ -76,4 +76,4 @@ html[data-color-mode] .site-shell .bg-secondary { background: var(--surface-inpu
 html[data-color-mode] .site-shell .rss-main-header { background: var(--paper); color: var(--ink); }
 .site-shell a:focus-visible, .site-shell button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .habit-modal > section { background:var(--surface); border-color:var(--surface-edge); color:var(--ink); }
-.site-shell :is(.life-kicker, .home-kicker, .life-summary-grid small, .space-switch a[aria-current="page"]) { color:var(--accent); }
+.site-shell :is(.life-kicker, .home-kicker, .life-summary-grid small) { color:var(--accent); }

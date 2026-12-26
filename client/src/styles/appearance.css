@@ -15,17 +15,6 @@
 .home-appearance { position: fixed; top: max(1rem, env(safe-area-inset-top)); right: max(1rem, env(safe-area-inset-right)); z-index: 20; }
 .site-shell--home { --wallpaper-position: center top; }
 
-.rss-top-actions {
-  display: flex;
-  justify-content: end;
-  align-items: center;
-  gap: .5rem;
-  flex: 0 0 auto;
-  padding: .35rem .7rem;
-  border-bottom: 1px solid var(--surface-edge);
-  background: var(--surface);
-}
-.rss-top-actions .appearance-trigger { width: 2.25rem; height: 2.25rem; }
 
 .appearance-dialog {
   position: fixed;

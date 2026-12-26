@@ -43,7 +43,8 @@ if(new URL(base).hostname!=='127.0.0.1')throw Error('Only local fixtures allowed
  };
  const wait=async text=>page.waitForFunction(t=>document.querySelector('.media-vault output')?.textContent.includes(t),{timeout:9500},text);
  await page.goto(base+'/blog/notes/',{waitUntil:'domcontentloaded'});
- await click('云备份');await click('原图备份与整理');await click('跨设备核验');await wait('全部通过');
+ await page.waitForSelector('.stellar-sections a[href*="panel=backup"]',{visible:true});
+ await page.click('.stellar-sections a[href*="panel=backup"]');await click('原图备份与整理');await click('跨设备核验');await wait('全部通过');
  const stamp=await page.$eval('.media-vault output',el=>el.textContent.slice(-16));
  if(code)assert.equal(code,stamp);code=stamp;
  await page.screenshot({path:path.join(output,'media-'+width+'.png')});

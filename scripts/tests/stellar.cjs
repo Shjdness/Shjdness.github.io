@@ -46,16 +46,20 @@ const output=process.env.LIFE_OUTPUT;
         '/feed/timeline/options':{years:['2026'],tags:[]},'/feed/timeline/page':{items:feed,next:null},
         '/feed/gallery/page':{items:[],next:null},'/feed/comment/2':[],
         '/feed':{data:feed,size:feed.length,hasNext:false},'/notes':{notes:[],next:null},'/tag/options':[],
-        '/life/basics':[], '/life/calendar':{habits,logs,notes,basics:[],sessions:[]},'/life/agenda':{ownerId:42,events:[],basics:[],after:null}};
+        '/life/basics':[], '/life/calendar':{habits,logs,notes,basics:[],sessions:[]},'/life/events':{ownerId:42,events:[],basics:[],after:null}};
       return reply(data[route]??{});
     });
     const screens=[
       ['habits','/life/habits/?note='+date,'.habit-star'],
       ['home','/','.stellar-home'],
+      ['todos','/life/todos/','.daily-planner'],
+      ['calendar','/life/calendar/','.schedule-grid'],
       ['articles','/blog/articles','.article-row'],
       ['archive','/blog/articles?view=archive','.archive-month'],
       ['gallery','/blog/articles?view=gallery','.gallery-card'],
       ['reader','/blog/feed/2','#comment'],
+      ['allNotes','/blog/notes/','.notes-list'],
+      ['backup','/blog/notes/?panel=backup','.notes-backup-panel'],
       ['articleDraft','/blog/notes/articles?id=new','.cm-content'],
       ['followup','/blog/notes/memo?id=new&related=27&collection='+encodeURIComponent('后日谈'),'.cm-content'],
       ['notes','/blog/notes/diary?id=new','.cm-content'],
@@ -66,7 +70,9 @@ const output=process.env.LIFE_OUTPUT;
     ];
     const wait=selector=>page.waitForSelector(selector,{visible:true});
     const fit=async()=>page.evaluate(()=>({width:innerWidth,doc:document.documentElement.scrollWidth,
-      wrapping:[...document.querySelectorAll('.stellar-header nav a')].some(a=>a.offsetHeight>44),
+      wrapping:[...document.querySelectorAll('.stellar-header nav a')].some(a=>a.offsetHeight!==44||a.getBoundingClientRect().right>innerWidth) ||
+        document.querySelector('.stellar-menu').offsetTop!==document.querySelector('.stellar-spaces').offsetTop ||
+        !!document.querySelector('.stellar-sections') && (innerWidth<=960)!==(document.querySelector('.stellar-sections').offsetTop>document.querySelector('.stellar-spaces').offsetTop),
       tinyImages:[...document.querySelectorAll('.gallery-card')].some(el=>el.clientWidth<240),
       fields:[...document.querySelectorAll('[placeholder]')].map(x=>x.placeholder).filter(Boolean),
       overflow:[...document.querySelectorAll('.stellar-header,.stellar-page,.stellar-habits,.habit-week,.stellar-intro,.notes-workspace,.notes-columns,.notes-toolbar')].filter(el=>el.scrollWidth>el.clientWidth+2).map(el=>el.className)
@@ -76,9 +82,19 @@ const output=process.env.LIFE_OUTPUT;
       await page.goto(base+route,{waitUntil:'domcontentloaded'});
       try {await wait(selector);} catch(e){console.log(name,errors,await page.evaluate(()=>document.body.innerText.slice(-300)));throw e;}
       await page.evaluate(()=>document.fonts.ready);
+      const labels=selector=>page.$$eval(selector,links=>links.map(el=>el.textContent));
+      assert.deepEqual(await labels('.stellar-spaces a'),['Blog','Life','笔记']);
+      const space=route.startsWith('/life/')?'Life':route.startsWith('/blog/notes')?'笔记':route==='/'?null:'Blog';
+      const sections={Blog:['最新','归档','影集','写文章 ↗'],Life:['待办','日历','习惯','计划','RSS','数据'],笔记:['全部','日记','备忘录','文稿','云备份']};
+      assert.deepEqual(await labels('.stellar-spaces a[aria-current]'),space?[space]:[]);
+      assert.deepEqual(await labels('.stellar-sections a'),sections[space]??[]);
+      if(space)assert.equal((await labels('.stellar-sections a[aria-current]')).length,1);
+      else assert.deepEqual(await labels('.stellar-portals section>div a'),Object.values(sections).flat());
+      if(space==='Life'||space==='笔记')assert.equal(await page.$('.stellar-art'),null);
+      if(name==='backup')assert.deepEqual(await labels('.stellar-sections a[aria-current]'),['云备份']);
       if(name==='habits'){
         assert.equal(await page.$eval('html',e=>e.dataset.colorMode),'dark');
-        assert.equal(await page.$eval('.stellar-header nav a[aria-current]',e=>e.textContent),'习惯');
+        assert.deepEqual(await labels('.stellar-sections a[aria-current]'),['习惯']);
         assert.equal(await page.$eval('#day-note',n=>n.value),'');
         assert.equal(await page.$eval('.stellar-meter',m=>m.getAttribute('aria-valuenow')),'2');
         await page.type('#day-note','周五');
@@ -96,7 +112,7 @@ const output=process.env.LIFE_OUTPUT;
         assert.equal(await page.$eval('.cm-content',el=>el.textContent),'');
         assert.equal(await page.$eval('input[maxlength="500"]',el=>el.value),'');
       }
-      for(const width of [1440,980,768,390,320]){
+      for(const width of [1440,1101,961,960,768,390,376,320]){
         await page.setViewport({width,height:width===390?844:864});
         await new Promise(resolve=>setTimeout(resolve,150));
         const stats=await fit();
@@ -107,7 +123,8 @@ const output=process.env.LIFE_OUTPUT;
       }
       if(name==='habits'){
         await page.click('.stellar-menu summary');
-        await wait('.stellar-menu a[href="/life/calendar"]');
+        await wait('.stellar-menu [aria-label="外观与背景"]');
+        assert.deepEqual(await labels('.stellar-menu a:not([href="/"])'),[]);
         await page.keyboard.press('Escape');
         assert.equal(await page.$eval('.stellar-menu',e=>e.open),false);
       }
@@ -118,6 +135,32 @@ const output=process.env.LIFE_OUTPUT;
       }
       console.log(name,'checked');
     }
+    // Follow the actual navigation on a small screen including query-only view changes.
+    await page.click('.stellar-spaces a[href="/blog/notes"]');
+    await wait('.notes-list');
+    await page.click('.stellar-sections a[href="/blog/notes/memo"]');
+    await wait('.notes-nav');
+    await page.click('.stellar-spaces a[href="/blog/articles"]');
+    await wait('.article-row');
+    await page.type('[aria-label="搜索文章"]','冬日');
+    await page.keyboard.press('Enter');
+    await wait('.workspace-filters');
+    await page.click('.stellar-sections a[href*="view=archive"]');
+    await wait('.archive-month');
+    assert.equal(new URL(page.url()).searchParams.get('q'),'冬日');
+    assert.equal(await page.$eval('.stellar-sections [aria-current]',a=>a.textContent),'归档');
+    await page.click('.stellar-sections a[href*="id=new"]');
+    await wait('.cm-content');
+    await page.type('.cm-content','draft');
+    await page.evaluate(()=>{window.editor=document.querySelector('.cm-content')});
+    await page.click('.stellar-sections a[href*="panel=backup"]');
+    await wait('.notes-backup-panel');
+    await page.click('.notes-toolbar a');
+    await wait('.cm-content');
+    assert(await page.$eval('.cm-content',el=>el===window.editor&&el.textContent==='draft'));
+    await page.focus('.cm-content');
+    await page.keyboard.down('Control');await page.keyboard.press('z');await page.keyboard.up('Control');
+    assert.equal(await page.$eval('.cm-content',el=>el.textContent),'');
     await page.deleteCookie({name:'token',url:base});
     const guest=await browser.newPage();
     guest.on('pageerror',error=>errors.push(error.message));
@@ -127,10 +170,13 @@ const output=process.env.LIFE_OUTPUT;
     await guest.setViewport({width:320,height:740});
     await guest.goto(base+'/life/todos/');
     await guest.waitForSelector('.life-denied');
-    assert.equal(await guest.$eval('.stellar-header nav a[aria-current]',e=>e.textContent),'待办');
-    await guest.click('.stellar-header nav a[href="/life/habits"]');
-    await guest.waitForSelector('.stellar-header nav a[href="/life/habits"][aria-current]');
-    await guest.waitForSelector('.life-denied');
+    assert.deepEqual(await guest.$$eval('.stellar-header nav a',links=>links.map(a=>a.textContent)),['Blog']);
+    await guest.click('.stellar-brand');
+    await guest.waitForSelector('.stellar-home');
+    assert.deepEqual(await guest.$$eval('.stellar-portals a',links=>links.map(a=>a.textContent)),['Blog','最新','归档','影集']);
+    await guest.goto(base+'/blog/notes/?panel=backup');
+    await guest.waitForSelector('.stellar-page [role="status"]');
+    assert.equal(await guest.$('.notes-workspace,.notes-backup-panel,.stellar-sections'),null);
     assert.equal(await guest.$('.habit-week'),null);
     await guest.click('.stellar-menu summary');
     assert.equal(await guest.$('.stellar-menu a[href="/blog/notes"]'),null);

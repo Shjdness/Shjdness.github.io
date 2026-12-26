@@ -1,5 +1,4 @@
 import { useContext } from 'react';
-import { Link } from 'wouter';
 import { getCookie } from 'typescript-cookie';
 import { accountIdFromToken } from '../data/local-first';
 import { ProfileContext } from '../state/profile';
@@ -23,7 +22,7 @@ function LifeSectionPage({section,owner,canReadArchive}:{section:LifeSection;own
   if (section === 'reports') return canReadArchive?<ReportArchive owner={owner}/>:<LifeDenied/>;
   if (section === 'check-in') return canReadArchive?<CheckinArchive owner={owner}/>:<LifeDenied/>;
   if (section === 'data') return <LifeData owner={canReadArchive}/>;
-  if (section === 'plans') return <><nav className="workspace-filters"><Link href="/life/calendar">返回日历</Link></nav><NotesPage view="memo" isPlans /></>;
+  if (section === 'plans') return <NotesPage view="memo" isPlans />;
   if (section === 'todos') return <TodoView />;
   if (section === 'habits') return <HabitView />;
   if (section === 'calendar') return <CalendarView />;

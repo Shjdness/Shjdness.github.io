@@ -13,7 +13,6 @@ const timeFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateS
 const stateNames={same:'相同',missing:'可补回',conflict:'有冲突'};
 
 export function BackupControls({token,onRestored}:{token:string;onRestored:()=>void}) {
-    const [open,setOpen]=useState(false);
     const [month,setMonth]=useState(()=>new Date(Date.now()+8*3600_000).toISOString().slice(0,7));
     const [settings,setSettings]=useState<Settings>();
     const [records,setRecords]=useState<Records>();
@@ -27,7 +26,6 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
     const read=async <T,>(path:string,options?:RequestInit)=>await (await notesFetch(token,base+path,options)).json() as T;
     const list=(cursor?:string) => read<Records>('/?'+new URLSearchParams({month,...(cursor?{cursor}:{})}));
     useEffect(()=>{
-        if(!open)return;
         const request=++generation.current;
         setRecords(undefined);setPreview(undefined);setSelection([]);setCopyConflicts(false);
         void (async()=>{
@@ -42,8 +40,8 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
             } catch {if(request===generation.current)setMessage('无法读取备份状态，请重新打开记录后重试。');}
         })();
         return ()=>{generation.current++;};
-    },[open,month,token]);
-    useEffect(()=>{if(open)panel.current?.focus();},[open]);
+    },[month,token]);
+    useEffect(()=>{panel.current?.focus({preventScroll:true});},[]);
     const run=async (action:()=>Promise<void>)=>{
         if (busy || getCookie('token')!==token) return;
         setBusy(true);setMessage('');
@@ -83,9 +81,7 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
         setPreview({...preview,notes:preview.notes.map(note=>result.notes.find(item=>item.id===note.id)??note)});
         setSelection([]);setMessage(`已补回 ${result.restored.length} 条笔记，恢复副本 ${result.copies.length} 条。`);onRestored();
     });
-    return <>
-        <button aria-expanded={open} onClick={()=>{setOpen(value=>!value);setMessage('');}}>云备份</button>
-        {open && <div ref={panel} tabIndex={-1} role="region" aria-label="云备份记录" className="notes-backup-panel">
+    return <div ref={panel} tabIndex={-1} role="region" aria-label="云备份记录" className="notes-backup-panel">
             <h2>备份记录</h2>
             <Suspense fallback={<p>载入图片管理…</p>}><MediaBackup token={token}/></Suspense>
             {settings ? settings.available ? <>
@@ -123,6 +119,5 @@ export function BackupControls({token,onRestored}:{token:string;onRestored:()=>v
             </> : <p>云备份存储尚未启用。仍可从 Life 使用加密备份下载。</p>
             : !message && <p role="status">正在读取备份状态…</p>}
             {message && <p role="status">{message}</p>}
-        </div>}
-    </>;
+        </div>;
 }

@@ -17,6 +17,7 @@ import { ProfileContext } from '../state/profile';
 import { writingAccountId } from '../utils/writing-access';
 import { Cache } from '../utils/cache';
 import { BackupControls } from './notes-backup';
+import { backupLink } from '../components/site-navigation';
 import { notesError, notesReadError, notesRequest, NotesRequestError, readNotesList } from './notes-api';
 import { noteWriteFields,prepareNoteCreate,type Kind,type NoteCreateAttempt,type NoteForm } from './notes-form';
 import { client } from '../main';
@@ -32,7 +33,6 @@ import '../styles/notes.css';
 export type NotesView = 'all' | 'diary' | 'memo' | 'articles';
 type NoteSummary = { id:number; kind:Kind; title:string; excerpt:string; day:string; updatedAt:number; pinned:boolean; tags:string[];draft?:boolean };
 type Result = { notes:NoteSummary[]; next:string|null };
-const views: Record<NotesView, string> = { all:'全部笔记', diary:'日记', memo:'备忘录', articles:'文章' };
 export const noteKindLabels: Record<Kind,string> = {diary:'日记',memo:'备忘录',article:'文章',essay:'随笔'};
 const base = '/blog/notes';
 const targetView = (form:NoteForm):NotesView => isArticle(form.kind) ? 'articles' : form.kind as 'diary'|'memo';
@@ -83,6 +83,7 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
     const list = useRef<HTMLElement>(null);
     const scroll = useRef(0);
     const path = isPlans?'/life/plans':view === 'all' ? base : `${base}/${view}`;
+    const showBackup = canBackup && !isPlans && query.get('panel') === 'backup';
     const workspaceQuery = {...(!isPlans&&group?{collection:group}:{}),...(related?{related}:{}),...(period?{period}:{}),
         ...(month?{month}:{}),...(articleStatus?{status:articleStatus}:{})};
     const workspaceLink=(id?:string)=>path+((id||Object.keys(workspaceQuery).length)?'?'+new URLSearchParams({...workspaceQuery,...(id?{id}:{})}):'');
@@ -137,7 +138,6 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
     const newKind:Kind = articleView?'article':!group&&(query.get('kind')==='diary'||view==='diary')?'diary':'memo';
     const openNew = (kind:Kind) => navigate(`${base}/${isArticle(kind)?'articles':kind}?id=new`);
     const groupedNew=group||related ? (isPlans?'plan:'+String(period??'month')+(icTemplate?':ic':''):'group:'+String(group)+':'+String(related??'')) : undefined;
-    const navItem=(item:NotesView)=><Link key={item} href={item==='all'?base:`${base}/${item}`} aria-current={!group&&view===item?'page':undefined}>{views[item]}</Link>;
     const currentGroupNew=()=>navigate(workspaceLink('new'));
     const changeFilter=(key:'month'|'status',value:string)=>{
         const nextParams=new URLSearchParams(query);nextParams.delete('id');
@@ -165,7 +165,13 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
     const localRows=matchingDrafts.filter(row=>onlyDrafts||!visibleIds.has(row.slot));
     const editedIds=new Set(matchingDrafts.map(row=>row.slot));
     return <main className={`notes-workspace${active ? ' notes-open' : ''}${active&&focused?' notes-focused':''}`}>
-        <Helmet><title>{`${isPlans?'周期计划':'笔记'} - ${process.env.NAME}`}</title><meta name="robots" content="noindex,nofollow" /></Helmet>
+        <Helmet><title>{`${isPlans?'周期计划':showBackup?'云备份':'笔记'} - ${process.env.NAME}`}</title><meta name="robots" content="noindex,nofollow" /></Helmet>
+        {showBackup && <>
+            <header className="notes-toolbar"><h1>云备份</h1><Link href={backupLink(path,query,false)}>返回笔记</Link></header>
+            <BackupControls token={token} onRestored={() => setRefresh(value=>value+1)} />
+        </>}
+        {/* Keep the editor and undo history mounted while viewing backups. */}
+        <div hidden={showBackup}>
         <header className="notes-toolbar"><h1>{isPlans?'周期计划':'笔记'}</h1><div>
             {active && <button className="notes-return" onClick={returnToList}>返回列表</button>}
             {active&&<button aria-pressed={focused} onClick={()=>setFocused(value=>!value)} className="notes-focus">{focused?'退出专注':'专注模式'}</button>}
@@ -180,19 +186,17 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
                 <button type="button" onClick={()=>openNew('memo')}>备忘录</button>
                 <button type="button" onClick={()=>openNew('article')}>写文章</button>
             </>}</div></details>
-            {canBackup && <BackupControls token={token} onRestored={() => setRefresh(value=>value+1)} />}
         </div></header>
         <div className="notes-columns">
-            <nav className="notes-nav" aria-label="笔记分类">
-                {isPlans?<><Link href="/life/plans" aria-current={!period?'page':undefined}>全部计划</Link>
-                    <Link href="/life/plans?period=month" aria-current={period==='month'?'page':undefined}>月度</Link>
-                    <Link href="/life/plans?period=quarter" aria-current={period==='quarter'?'page':undefined}>季度</Link></>:
-                    <>{(['all','diary','memo','articles'] as const).map(navItem)}
-                    {view!=='all'&&<WorkspaceCollections key={view} token={token} route={path} scope={articleView?'blog':view} selected={group} onChange={()=>setRefresh(value=>value+1)} />}</>}
-            </nav>
             <section className="notes-list" ref={list} onScroll={event=>{
                 if (event.currentTarget.getClientRects().length) scroll.current=event.currentTarget.scrollTop;
             }} aria-label="笔记列表">
+                {view!=='all'&&<nav className="notes-nav" aria-label={isPlans?'计划周期':'分组与标签'}>
+                    {isPlans?<><Link href="/life/plans" aria-current={!period?'page':undefined}>全部计划</Link>
+                        <Link href="/life/plans?period=month" aria-current={period==='month'?'page':undefined}>月度</Link>
+                        <Link href="/life/plans?period=quarter" aria-current={period==='quarter'?'page':undefined}>季度</Link></>:
+                        <WorkspaceCollections key={view} token={token} route={path} scope={articleView?'blog':view} selected={group} onChange={()=>setRefresh(value=>value+1)} />}
+                </nav>}
                 <form onSubmit={e=>{
                     e.preventDefault();
                     if(onlyDrafts){setLocalSearch(terms.trim());setDraftRevision(v=>v+1);}
@@ -267,6 +271,7 @@ function Workspace({ owner, token, view, canBackup,isPlans }: {owner:number;toke
                     onPublished={id=>{setRefresh(value=>value+1);navigate(`${base}/articles?status=published&id=${id}`);}} />
                     : <p className="notes-empty-reader">{isPlans?'选择或新建计划。':articleView?'选择或撰写文章。':'选择或新建笔记。'}</p>}
             </section>
+        </div>
         </div>
     </main>;
 }

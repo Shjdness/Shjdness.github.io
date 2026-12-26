@@ -3,9 +3,6 @@ import {SourcePanel} from './rss-source-panel';
 import { useEffect, useRef, useState } from 'react';
 import { getCookie } from 'typescript-cookie';
 import { Helmet } from 'react-helmet';
-import { Link } from 'wouter';
-import { SpaceSwitch, MobileLifeNav } from '../../components/header';
-import { AppearanceButton } from '../../components/appearance';
 import { accountIdFromToken, clearLegacyRssCaches, enqueueMutation, getCached, setCached } from '../../data/local-first';
 import { lifeApi, type RssData, type RssGroup, type RssItem, type RssStorage, type RssSubscription } from './model';
 import { dedupeRssItems } from './rss-identity';
@@ -151,16 +148,10 @@ export function RssView() {
   const readerBody = selectedItem ? <div className="rss-reader-body"><span>{sourceOf(selectedItem) ? displayName(sourceOf(selectedItem)!) : selectedItem.author} · {itemDate(selectedItem)}</span><h2>{selectedItem.title}</h2>{selectedItem.summary && <p>{selectedItem.summary}</p>}</div> : null;
 
   return <main className="rss-standalone"><Helmet><title>RSS · 格式塔核心</title></Helmet><section className="rss-standalone-shell">
-    <div className="rss-top-actions">
-      <AppearanceButton />
-    </div>
     {message && <p className="rss-message">{message}</p>}
     <div className={`rss-workspace rss-workspace-wide ${sidebarCollapsed ? 'is-sidebar-collapsed' : ''}`}>
       <aside className="rss-library">
-        <div className="rss-space-switch"><SpaceSwitch /></div>
-        <MobileLifeNav />
         <nav className="rss-sidebar-tools" aria-label="RSS 工具">
-          <Link href="/life" title="返回 Life"><i className="ri-arrow-left-line" /></Link>
           <button onClick={() => setShowAdd(true)} title="新增订阅"><i className="ri-add-line" /></button>
           <button onClick={refreshAll} disabled={busy || !subscriptions.length} title="更新来源"><i className={`ri-refresh-line ${busy ? 'spin' : ''}`} /></button>
           <button onClick={() => setSidebarCollapsed(value => !value)} title={sidebarCollapsed ? '展开来源栏' : '收起来源栏'}><i className={sidebarCollapsed ? 'ri-side-bar-fill' : 'ri-contract-left-line'} /></button>

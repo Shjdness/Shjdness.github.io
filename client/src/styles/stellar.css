@@ -5,33 +5,41 @@
   width:min(86%,var(--measure));margin-inline:auto;
 }
 .stellar-header {
-  display:flex;align-items:center;gap:clamp(16px,2vw,36px);
-  padding-top:clamp(34px,6.8vh,82px);position:relative;z-index:30;
+  display:flex;align-items:center;position:relative;z-index:30;
+  padding-top:clamp(32px,6vh,68px);
 }
-.stellar-brand {display:flex;align-items:center;gap:13px;font:730 25px/1.35 var(--book);letter-spacing:.125em;margin-right:auto}
-.stellar-brand img{width:48px;flex:none}
-.stellar-header nav {display:flex;flex:none;white-space:nowrap;gap:clamp(30px,3.9vw,62px)}
-.stellar-header .site-nav-link {
-  position:relative;padding:0;display:grid;align-items:center;min-height:44px;
-  font-size:18px;letter-spacing:.1em;font-weight:620;background:none;
-}
-.stellar-header .site-nav-link[aria-current],.stellar-header a:hover,.stellar-menu button:hover,.stellar-menu summary:hover {color:var(--accent)}
-.stellar-header .site-nav-link[aria-current]::after {
+.stellar-brand {display:flex;align-items:center;gap:12px;white-space:nowrap;font:730 25px/1.35 var(--book);letter-spacing:.115em}
+.stellar-brand img {width:48px;height:auto;flex:none}
+.stellar-header nav {display:flex;flex:none;white-space:nowrap}
+.stellar-header nav a {position:relative;display:flex;align-items:center;justify-content:center;min-height:44px}
+.stellar-spaces {margin-left:clamp(42px,6vw,105px);gap:clamp(26px,3vw,55px);font:600 21px Georgia,var(--book);letter-spacing:.02em}
+.stellar-spaces a[lang=zh] {font-size:.93em;letter-spacing:.07em}
+.stellar-spaces [aria-current],.stellar-header a:hover,.stellar-menu button:hover,.stellar-menu summary:hover,.stellar-menu[open] summary {color:var(--accent)}
+.stellar-spaces [aria-current]::after {
   content:"";position:absolute;width:12px;height:12px;bottom:-8px;left:calc(50% - 6px);background:currentColor;clip-path:var(--point)
 }
-.stellar-menu {position:relative;flex:none}
-.stellar-menu summary {list-style:none;cursor:pointer;display:grid;place-content:center;min-width:32px;height:44px;font:22px var(--numbers)}
+.stellar-sections {margin-left:auto;gap:clamp(21px,2.35vw,43px);color:var(--ink-muted);font-size:clamp(15px,1.45vw,17px);letter-spacing:.04em}
+.stellar-sections [aria-current] {color:var(--ink);font-weight:700}
+.stellar-sections [aria-current]::before {position:absolute;content:"";width:5px;height:5px;background:var(--gold);border-radius:50%;left:-12px}
+@media(min-width:961px) {
+  .stellar-header:not(:has(.stellar-sections)) .stellar-menu {margin-left:auto}
+}
+.stellar-menu {position:relative;flex:none;margin-left:clamp(20px,2.6vw,48px)}
+.stellar-menu summary {list-style:none;cursor:pointer;display:grid;place-content:center;width:40px;height:44px;color:var(--ink-muted)}
+.stellar-menu summary:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 .stellar-menu summary::-webkit-details-marker {display:none}
 .stellar-menu>div {position:absolute;inset:calc(100% + 6px) 0 auto auto;background:var(--control-menu);padding:12px 20px;min-width:202px;max-height:75svh;overflow:auto;box-shadow:0 14px 48px #0003}
 .stellar-menu>div :is(a,button,.header-clock) {width:100%;display:flex;align-items:center;gap:10px;min-height:44px;color:inherit;border:none;background:none;padding:0;font-size:16px;white-space:nowrap}
 .stellar-menu>div img,.stellar-portrait {border-radius:50%;aspect-ratio:1;object-fit:cover}
 .stellar-menu>div .header-clock {font:14px var(--numbers);color:var(--ink-muted)}
 .stellar-page {padding-block:clamp(17px,3.5vh,38px) clamp(36px,6vh,82px);font-size:17px}
-.stellar-page:has(.notes-workspace){--measure:1420px;width:92%}
+.stellar-page:has(.notes-workspace){width:min(92%,1420px)}
 .stellar-page .life-page {padding:0}
 .stellar-page .life-page .life-panel {width:100%;min-width:0;overflow:visible;padding:0;color:var(--ink)}
 .stellar-page :is(.life-title-row:empty,.workspace-pagination:empty){display:none}
-.stellar-page .life-title-row:not(:has(h1)) {justify-content:end}
+.stellar-page .life-title-row:has(.stellar-date) {align-items:center;flex-wrap:wrap;margin-block:clamp(16px,3vh,36px) var(--gutter)}
+.stellar-date {display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 26px}
+.stellar-page .life-title-row .stellar-date h1 {font-size:clamp(30px,3.2vw,47px);letter-spacing:.08em;margin:0}
 .stellar-intro {
   display:flex;align-items:center;justify-content:space-between;gap:12px;
   margin-bottom:var(--gutter);animation:stellar-rise .36s ease-out both;
@@ -41,15 +49,17 @@
   font:710 clamp(34px,4vw,60px)/1.45 var(--book);letter-spacing:.08em;
   margin:0 0 13px -.025em;color:var(--ink);overflow-wrap:anywhere;
 }
-.stellar-intro :is(time,p) {display:flex;align-items:center;letter-spacing:.115em;color:var(--ink-muted);font:550 16px/1.64 var(--book);margin:0}
-.stellar-intro time span::before {content:"";display:inline-block;width:6px;height:6px;background:var(--gold);border-radius:50%;margin:0 16px;vertical-align:middle}
+.stellar-intro p,.stellar-date time {display:flex;align-items:center;letter-spacing:.095em;color:var(--ink-muted);font:550 16px/1.64 var(--book);margin:0}
+.stellar-date time span::before {content:"";display:inline-block;width:6px;height:6px;background:var(--gold);border-radius:50%;margin:0 16px;vertical-align:middle}
 .stellar-art {width:65%;height:auto;min-width:0;pointer-events:none}
-.stellar-home {padding-top:clamp(68px,17vh,200px)}
-.stellar-home .stellar-intro {margin-bottom:clamp(48px,10vh,112px)}
-.stellar-portals {display:flex;flex-wrap:wrap;gap:1.4rem clamp(40px,10vw,180px)}
-.stellar-portals a {display:flex;align-items:center;gap:20px;color:var(--accent);font:600 28px Georgia,serif}
-.stellar-portals span {font:600 18px var(--book);color:var(--ink);letter-spacing:.09em}
-.stellar-portals a:hover span {color:var(--star)}
+.stellar-home {padding-top:clamp(34px,5.75vh,72px)}
+.stellar-home .stellar-intro {margin-bottom:clamp(40px,6vh,77px)}
+.stellar-portals {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6%}
+.stellar-portals h2 {font:700 29px/1.5 Georgia,var(--book);letter-spacing:.075em;color:var(--accent);margin-bottom:10px}
+.stellar-portals h2 small {font:400 16px var(--book);color:var(--ink-muted);padding-left:12px;letter-spacing:.07em}
+.stellar-portals section>div {display:flex;flex-wrap:wrap;gap:.3em 1.3em}
+.stellar-portals a {display:inline-flex;align-items:center;min-height:44px;white-space:nowrap}
+.stellar-portals h2 a:hover {color:var(--star)}
 .stellar-portrait {margin-top:4rem}
 @keyframes stellar-rise {from{transform:translateY(7px);opacity:.2}to{transform:none;opacity:1}}
 @media(prefers-reduced-motion:reduce){.stellar-intro{animation:none}}
@@ -156,7 +166,9 @@ html[data-color-mode] body .site-shell .stellar-memo:has(.stellar-heading:last-o
 .stellar-page .life-sync-status.failed {color:var(--accent)}
 .stellar-page .notes-workspace :is(.notes-toolbar,.notes-detail-head,.notes-editor-meta,.notes-nav,.notes-list,.notes-row,.notes-editor-settings,.notes-markdown-tools,.notes-document,.notes-new,.cm-editor,.notes-document-preview) {border:0;background:none;box-shadow:none;border-radius:0}
 .stellar-page .notes-workspace :is(.notes-toolbar,.notes-nav) {padding-inline:0}
-.stellar-page .notes-workspace :is(.notes-nav,.notes-row) a[aria-current] {border-left:2px solid var(--accent);font-weight:bold}
+.stellar-page .notes-workspace :is(.notes-nav,.notes-row) a[aria-current] {font-weight:bold}
+.stellar-page .notes-workspace .notes-row a[aria-current] {border-left:2px solid var(--accent)}
+.stellar-page .notes-backup-panel .media-vault {border:0;padding-inline:0}
 .stellar-page .notes-workspace .notes-new>div {background:var(--control-menu);color:var(--ink)}
 .stellar-page .notes-list input {min-width:0}
 .stellar-page .notes-list form {max-width:100%}
@@ -166,11 +178,9 @@ html[data-color-mode] body .site-shell .stellar-memo:has(.stellar-heading:last-o
 .stellar-page :is(.habit-modal>section,.event-dialog,.notes-publish-dialog),.appearance-dialog,.rss-modal {border:0;border-radius:6px;background:var(--surface);color:var(--ink)}
 .stellar-page .habit-modal input {min-width:0;max-width:100%}
 .stellar-page .article-workspace {width:100%}
-.stellar-page .article-workspace .workspace-toolbar {float:right;margin:0}
+.stellar-page .article-workspace .workspace-toolbar {justify-content:flex-end;margin-bottom:1rem}
 .stellar-page .workspace-search button {white-space:nowrap}
 .stellar-page .workspace-search input {width:clamp(8rem,20vw,17rem);border-radius:0}
-.stellar-page .workspace-tabs {padding:0;gap:1.8rem}
-.stellar-page .workspace-tabs a {padding:0}
 .stellar-page .article-library-content {clear:both;display:grid;align-items:start;gap:1.6rem 10%;padding-top:1rem}
 .stellar-page .article-library-content[data-pinned=true] {grid-template-columns:minmax(0,29fr) minmax(0,61fr)}
 .stellar-page .article-library-content :is(.workspace-muted,.workspace-pagination) {grid-column:1/-1;margin:0}
@@ -199,26 +209,16 @@ html[data-color-mode] body .site-shell .stellar-memo:has(.stellar-heading:last-o
   .stellar-page .article-reading>article,.stellar-page .article-reading>div {margin-inline:0;padding-inline:0}
   .stellar-page .article-reading>div>.bg-w {margin-inline:0;padding-inline:0}
 }
-@media(max-width:410px) {
+@media(max-width:475px) {
   .stellar-header:has([aria-label="打开文章目录"]) .stellar-brand span {display:none}
 }
 .site-shell .rss-standalone :is(.rss-standalone-shell,.rss-workspace,.rss-main,.rss-library,.rss-sidebar-card,.rss-card,.rss-reader,.rss-source-card,.rss-storage-card) {background:transparent;box-shadow:none;border-color:transparent;border-radius:0;backdrop-filter:none}
-.site-shell .rss-standalone :is(.rss-space-switch,.rss-sidebar-tools,.rss-sidebar-card,.rss-source-row,.rss-card-copy,.rss-history-tools) {color:var(--ink)}
+.site-shell .rss-standalone :is(.rss-sidebar-tools,.rss-sidebar-card,.rss-source-row,.rss-card-copy,.rss-history-tools) {color:var(--ink)}
 .site-shell .rss-standalone :is(button,a):hover {color:var(--accent)}
 .site-shell .rss-card-media {border-radius:0}
-.site-shell .rss-standalone .space-switch,.site-shell .rss-standalone .space-switch a,.site-shell .rss-standalone .rss-sidebar-tools,
-.site-shell .rss-standalone .rss-sidebar-tools :is(a,button) {border:0;background:none;border-radius:0;box-shadow:none}
-.site-shell .rss-standalone .space-switch a {font-size:16px}
-.site-shell .rss-standalone .mobile-life-nav {display:flex;align-items:center;justify-content:space-evenly;gap:.5rem;flex-wrap:wrap}
-.site-shell .rss-standalone .mobile-life-nav a {display:grid;align-content:center;min-height:44px}
-.site-shell .rss-standalone .mobile-life-nav a[aria-current] {color:var(--accent)}
-.site-shell .rss-standalone .is-sidebar-collapsed :is(.mobile-life-nav,.rss-space-switch) {display:none}
-.site-shell .rss-standalone .rss-emblem {min-width:24px}
-.site-shell .rss-standalone .rss-top-actions {background:none;border:0}
-.site-shell .rss-standalone .rss-sidebar-tools {position:static}
-@media(max-width:760px) {
-  .site-shell .rss-standalone .is-sidebar-collapsed :is(.mobile-life-nav,.rss-space-switch){display:flex}
-}
+.site-shell .rss-standalone .rss-sidebar-tools,
+.site-shell .rss-standalone .rss-sidebar-tools button {position:static;border:0;background:none;border-radius:0;box-shadow:none}
+.rss-page .stellar-header {padding-block:clamp(12px,2vh,24px)}
 .site-shell .rss-main-header {border:0;border-radius:0}
 .rss-group-create label {min-width:0}
 .rss-group-create input {width:100%}
@@ -231,36 +231,59 @@ html[data-color-mode] body .site-shell .stellar-memo:has(.stellar-heading:last-o
   .habit-star {min-height:66px}
   .stellar-heading {margin-bottom:17px}
 }
-@media(max-width:1070px) {
-  .stellar-header,.stellar-page {width:89%}
+@media(max-width:1100px) {
+  .stellar-header,.stellar-page {width:92%}
+  .stellar-brand {font-size:21px;gap:8px}
+  .stellar-brand img {width:41px}
+  .stellar-spaces {margin-left:43px;gap:24px}
+  .stellar-sections {gap:22px}
+  .stellar-menu {margin-left:18px}
   .stellar-habits {column-gap:7%}
-  .stellar-intro :is(time,p) {font-size:14px}
+  .stellar-intro p,.stellar-date time {font-size:14px}
   .stellar-heading nav {gap:16px}
   .stellar-page .article-library-content {column-gap:6%}
 }
-@media(max-width:920px) {
-  .stellar-brand {font-size:21px}
-  .stellar-brand img {width:41px}
+@media(max-width:960px) {
+  .stellar-header,.stellar-page {width:89%}
+  .stellar-header {flex-wrap:wrap;padding-top:26px}
+  .stellar-header .stellar-spaces {margin-left:auto;gap:31px}
+  .stellar-spaces [aria-current]::after {bottom:-3px}
+  .stellar-header .stellar-sections {order:4;flex-basis:100%;margin:16px 0 0;gap:36px;font-size:16px}
+  .stellar-sections [aria-current]::before {left:calc(50% - 2.5px);bottom:0}
+  .stellar-menu {margin-left:20px}
+  .stellar-portals {gap:3%}
+  .stellar-portals h2 {font-size:25px}
+  .stellar-portals h2 small {display:block;padding:5px 0 0}
+  .stellar-portals section>div {gap:4px 15px}
   .stellar-heading nav {gap:12px}
   .stellar-page :is(.stellar-heading,.life-task-board) h2 {font-size:20px}
 }
 @media(max-width:760px) {
-  .stellar-header {padding-top:clamp(20px,3.45svh,34px);gap:10px}
-  .stellar-brand {gap:7px;font-size:18px;letter-spacing:.04em}
-  .stellar-brand img {width:35px}
-  .stellar-header nav {gap:clamp(12px,4vw,28px)}
-  .stellar-header .site-nav-link {font-size:15px;letter-spacing:0}
-  .stellar-header .site-nav-link[aria-current]::after {width:9px;height:9px;bottom:0;left:calc(50% - 4.5px)}
-  .stellar-menu summary {min-width:24px}
+  .stellar-header {padding-top:clamp(16px,3svh,30px)}
+  .stellar-brand {gap:7px;font-size:18px;letter-spacing:.03em}
+  .stellar-brand img {width:34px}
+  .stellar-header .stellar-spaces {gap:clamp(13px,4.7vw,28px);font-size:17px}
+  .stellar-spaces [aria-current]::after {width:9px;height:9px;bottom:0;left:calc(50% - 4.5px)}
+  .stellar-header .stellar-sections {margin-top:10px;justify-content:space-between;gap:4px;font-size:15px}
+  .stellar-sections a {min-width:38px}
+  .stellar-menu {margin-left:clamp(6px,2vw,20px)}
+  .stellar-menu summary {width:36px}
+  .stellar-menu summary svg {width:20px}
+  .stellar-portals {grid-template-columns:1fr;row-gap:24px}
+  .stellar-portals h2 {font-size:22px;margin:0}
+  .stellar-portals h2 small {display:inline;padding-left:12px;font-size:14px}
+  .stellar-portals section>div {gap:0 18px;font-size:15px}
+  .stellar-page .life-title-row:has(.stellar-date) {margin-block:6px 28px}
+  .stellar-date {column-gap:16px}
   .stellar-page {font-size:16px;padding-top:24px;--gutter:clamp(24px,3.75svh,36px)}
   .stellar-page:has(.notes-workspace) {width:94%}
   .stellar-intro {min-height:clamp(98px,24vw,130px);gap:8px}
   .stellar-page .stellar-intro h1 {font-size:clamp(23px,6.65vw,39px);letter-spacing:.025em;margin-bottom:8px}
   .stellar-intro>div {max-width:51%}
-  .stellar-intro :is(p,time) {font-size:12px;letter-spacing:0;white-space:nowrap}
-  .stellar-intro time span::before {margin:0 8px;width:4px;height:4px}
+  .stellar-intro p,.stellar-date time {font-size:13px;letter-spacing:0;white-space:nowrap}
+  .stellar-date time span::before {margin:0 8px;width:4px;height:4px}
   .stellar-art {width:60%}
-  .stellar-home {padding-top:10vh}
+  .stellar-home {padding-top:38px}
   .stellar-home .stellar-intro {flex-direction:column-reverse;align-items:start;gap:2rem}
   .stellar-home .stellar-intro>div {max-width:100%}
   .stellar-home .stellar-art {width:100%}
@@ -280,16 +303,16 @@ html[data-color-mode] body .site-shell .stellar-memo:has(.stellar-heading:last-o
   .habit-create {margin-top:4px}
   .habit-total {margin-bottom:var(--gutter)}
   .stellar-meter {margin-top:12px}
-  .stellar-page .article-workspace .workspace-toolbar {float:none;margin:0 0 .6rem}
+  .stellar-page .article-workspace .workspace-toolbar {margin:0 0 .6rem}
   .stellar-page .article-library-content {gap:1rem}
   .stellar-page .workspace-search button {white-space:nowrap}
 }
-@media(max-width:365px) {
+@media(max-width:375px) {
   .stellar-header,.stellar-page{width:92%}
   .stellar-brand {font-size:16px;gap:4px}
-  .stellar-brand img {width:30px}
-  .stellar-header nav {gap:10px}
-  .stellar-header .site-nav-link {font-size:14px}
-  .stellar-intro time {font-size:11px}
+  .stellar-brand img {width:29px}
+  .stellar-header .stellar-spaces {font-size:16px;gap:12px}
+  .stellar-header .stellar-sections {font-size:14px}
+  .stellar-menu summary {width:32px}
   .stellar-heading nav {gap:10px}
 }

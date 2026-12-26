@@ -5,7 +5,7 @@ import { accountIdFromToken, accountStorageKey, currentWritePause, flushSyncQueu
 import { getCookie } from 'typescript-cookie';
 import { CLOUD_REFRESH_EVENT, invalidateLifeTodos, lifeApi, mayAccessLife, type LifeSection } from './model';
 import { sendQueuedMutation } from './sync';
-import { StellarIntro } from '../../components/stellar';
+import { StellarDate } from '../../components/stellar';
 import { SyncConflicts } from './sync-conflicts';
 
 export function LifeDenied() {
@@ -13,10 +13,12 @@ export function LifeDenied() {
 }
 
 export function LifeLayout({ section, title, children, day }: { section: LifeSection; day?: string; title: string; children: React.ReactNode }) {
-  const illustrated=section==='habits'||section==='todos';
+  const dated=section==='habits'||section==='todos';
   return <main className="life-page" data-section={section}><Helmet><title>{title} - {process.env.NAME}</title></Helmet><section className="life-panel life-section">
-    {illustrated&&<StellarIntro day={day}/>}
-    <div className="life-title-row">{!illustrated&&<h1>{title}</h1>}{['todos','habits','calendar','data'].includes(section)&&<LifeSyncStatus showSynced={section==='data'} />}</div>
+    <div className="life-title-row">
+      {dated ? <StellarDate day={day}/> : <h1>{title}</h1>}
+      {(dated||section==='calendar'||section==='data')&&<LifeSyncStatus showSynced={section==='data'} />}
+    </div>
     <SyncConflicts />{children}
   </section></main>;
 }

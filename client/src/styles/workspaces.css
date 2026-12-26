@@ -4,14 +4,12 @@
 }
 .workspace-toolbar { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-bottom:1rem; }
 .workspace-toolbar h1 { font-size:clamp(1.5rem,4vw,2.3rem); font-weight:750; }
-.workspace-tabs, .workspace-filters, .workspace-pagination { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem; }
-.workspace-tabs { padding:.28rem; border-radius:.85rem; width:fit-content; max-width:100%; background:var(--surface-inner); margin-bottom:1rem; }
-.workspace-tabs a, .workspace-pagination a {
+.workspace-filters, .workspace-pagination { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem; }
+.workspace-pagination a {
   display:inline-flex; align-items:center; justify-content:center; min-height:2.45rem;
   border-radius:.65rem; padding:.3rem .85rem; color:inherit;
 }
-.workspace-tabs a[aria-current] { background:var(--surface-input); color:var(--accent); font-weight:700; }
-.workspace-tabs a:focus-visible, .article-workspace :is(a,button,input,select):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.article-workspace :is(a,button,input,select):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .workspace-filters { padding:.55rem 0; }
 .workspace-filters label { display:flex; gap:.35rem; align-items:center; }
 .workspace-filters :is(button,a),.workspace-muted { color:var(--ink-muted,var(--ink)); font-size:.88rem; }
@@ -107,7 +105,6 @@
   .workspace-toolbar { align-items:stretch; gap:.5rem; }
   .workspace-search { width:100%; }
   .workspace-search input { flex:1; }
-  .workspace-tabs a { min-height:2.75rem; padding-inline:.7rem; }
   .life-task-line { flex-wrap:wrap; }
   .life-task-line span { min-width:8ch; }
   .life-task-board .daily-planner,.life-task-list { padding:.65rem; }
