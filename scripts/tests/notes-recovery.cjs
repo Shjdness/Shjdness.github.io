@@ -57,6 +57,7 @@ const output=process.env.LIFE_OUTPUT;
       return p;
     };
     const open=async(p,url)=>{
+      await p.bringToFront();
       await p.goto(url,{waitUntil:'domcontentloaded'});
       await p.waitForSelector('.cm-content');
     };
@@ -75,8 +76,10 @@ const output=process.env.LIFE_OUTPUT;
     await open(a,first);await body(a,'第七版');
     await a.bringToFront();await a.click('.notes-edit-toolbar button[type=submit]');await posted;
     await open(b,first);await body(b,'第七版');await type(b,'第八版');
+    // Chromium may suspend animation-frame polling in a background tab.
+    await a.bringToFront();
     release();
-    await a.waitForFunction(()=>location.search.includes('id=99'));
+    await a.waitForFunction(()=>location.search.includes('id=99'),{polling:100});
     await open(b,first);await body(b,'第八版');
     await b.click('.notes-edit-toolbar button[type=submit]');
     await b.waitForFunction(()=>location.search.includes('id=99'));await body(b,'第八版');
