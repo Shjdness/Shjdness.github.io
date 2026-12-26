@@ -42,6 +42,7 @@ const writes=[],errors=[];
       return page;
     }
     const a=await open(320),b=await open(1200);
+    await a.bringToFront();
     await a.setCookie({name:'token',value:credential(42),url:base});
     const notes=base+'/blog/notes/',backup=notes+'?panel=backup';
     await a.goto(notes);
@@ -86,6 +87,7 @@ const writes=[],errors=[];
     assert(await a.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     assert.deepEqual(writes,[]);
     await a.setOfflineMode(false);
+    await b.bringToFront();
     await b.goto(notes);
     await b.waitForFunction(()=>document.body.innerText.includes('ALPHA-PRIVATE'));
     await a.bringToFront();
@@ -94,9 +96,11 @@ const writes=[],errors=[];
     await action('退出其他设备');
     await a.waitForFunction(()=>document.body.innerText.includes('其他登录已撤销'));
     await action('退出登录');
-    for(const page of [a,b])await page.waitForFunction(()=>!document.querySelector('.notes-workspace')&&!document.body.textContent.includes('ALPHA-PRIVATE'));
+    // Check cross-tab logout while b is still hidden. Hidden tabs can stop animation frames.
+    for(const page of [a,b])await page.waitForFunction(()=>!document.querySelector('.notes-workspace')&&!document.body.textContent.includes('ALPHA-PRIVATE'),{polling:'mutation'});
     await a.goto(base+'/callback#token='+credential(43));
     await b.waitForSelector('.notes-workspace');
+    await b.bringToFront();
     await b.goto(backup);
     await b.waitForFunction(()=>document.querySelector('.backup-guide')?.textContent.includes('本机稿 0'));
     await b.goBack();
