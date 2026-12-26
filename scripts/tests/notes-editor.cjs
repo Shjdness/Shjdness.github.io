@@ -137,8 +137,11 @@ const output=process.env.LIFE_OUTPUT;
 
     await page.click(img);
     await wait('dialog[open].note-image-dialog input');
-    await page.click('dialog[open].note-image-dialog input',{count:3,clickCount:3});
+    const description='dialog[open].note-image-dialog input';
+    await page.focus(description);
+    await shortcut('a');
     await page.keyboard.type('Revised');
+    assert.equal(await page.$eval(description,input=>input.value),'Revised');
     await button('更新说明');
     await wait('.note-picture-widget img[alt="Revised"]');
     await button('Markdown 源码');
